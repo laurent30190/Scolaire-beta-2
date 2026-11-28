@@ -1,0 +1,8 @@
+{
+  "name": "Remix Configurateur Photo Scolaire",
+  "description": "Configurateur de projet photo scolaire pour les directeurs d\u0027école et responsables d\u0027APE : disponibilités, fonds studio, conditionnement et tarifs sur mesure.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

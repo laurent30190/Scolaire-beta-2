@@ -1,0 +1,448 @@
+{
+  "entities": {
+    "StudioCatalogSettings": {
+      "title": "StudioCatalogSettings",
+      "description": "Configuration publique du studio visible uniquement par le photographe et les écoles autorisées (produits, tarifs nets, conditionnements, fonds et dates bloquées).",
+      "type": "object",
+      "properties": {
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nom commercial du studio photo."
+        },
+        "studioSubtitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Sous-titre descriptif du studio."
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Numéro de téléphone affiché aux écoles."
+        },
+        "defaultNetRatio": {
+          "type": "number",
+          "description": "Ratio par défaut prix net / prix conseillé."
+        },
+        "products": {
+          "type": "array",
+          "description": "Liste des produits du catalogue (max 100)."
+        },
+        "packagingOptions": {
+          "type": "array",
+          "description": "Options de conditionnement disponibles (max 30)."
+        },
+        "backdrops": {
+          "type": "array",
+          "description": "Fonds photo disponibles (max 30)."
+        },
+        "bookedDates": {
+          "type": "array",
+          "description": "Dates bloquées manuellement au format YYYY-MM-DD (max 400)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de la dernière mise à jour."
+        }
+      },
+      "required": [
+        "brandName",
+        "studioSubtitle",
+        "contactPhone",
+        "defaultNetRatio",
+        "products",
+        "packagingOptions",
+        "backdrops",
+        "bookedDates",
+        "updatedAt"
+      ]
+    },
+    "PhotographerPrivateSettings": {
+      "title": "PhotographerPrivateSettings",
+      "description": "Paramètres confidentiels du photographe (adresse email de réception invisible des PDF, identifiant Google Calendar). Strictement réservé à l'administrateur.",
+      "type": "object",
+      "properties": {
+        "notificationEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Adresse email destinataire de l'envoi invisible des récapitulatifs PDF."
+        },
+        "googleCalendarId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Identifiant de l'agenda Google Calendar dédié."
+        },
+        "googleCalendarUseDemo": {
+          "type": "boolean",
+          "description": "Active les disponibilités de démonstration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de mise à jour."
+        }
+      },
+      "required": [
+        "notificationEmail",
+        "googleCalendarId",
+        "googleCalendarUseDemo",
+        "updatedAt"
+      ]
+    },
+    "AuthorizedSchool": {
+      "title": "AuthorizedSchool",
+      "description": "Établissement scolaire explicitement autorisé par le photographe à accéder au configurateur.",
+      "type": "object",
+      "properties": {
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "contactName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "authorizedEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "classCount": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "studentCount": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "accessCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolName",
+        "city",
+        "contactName",
+        "authorizedEmail",
+        "phone",
+        "classCount",
+        "studentCount",
+        "accessCode",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuthorizedEmailLink": {
+      "title": "AuthorizedEmailLink",
+      "description": "Index de contrôle d'accès associant un email autorisé à son établissement pour validation O(1) dans les règles Firestore.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "authorizedEmail",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "SchoolProject": {
+      "title": "SchoolProject",
+      "description": "Configuration complète du projet photo scolaire d'un établissement autorisé.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "selectedDates": {
+          "type": "array",
+          "description": "Dates souhaitées (YYYY-MM-DD, max 30)."
+        },
+        "selectedBackdropId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "selectedPackagingId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "siblings": {
+          "type": "string",
+          "enum": ["oui", "non"]
+        },
+        "accessHours": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "catalogSelections": {
+          "type": "array",
+          "description": "Sélections et prix de vente par produit (max 100)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "validated"]
+        },
+        "lastReference": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "authorizedEmail",
+        "selectedDates",
+        "selectedBackdropId",
+        "selectedPackagingId",
+        "siblings",
+        "accessHours",
+        "notes",
+        "catalogSelections",
+        "status",
+        "lastReference",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolMessage": {
+      "title": "SchoolMessage",
+      "description": "Message immuable échangé entre une école autorisée et le photographe (création uniquement, modification et suppression interdites).",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolAuthorizedEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["school", "photographer"]
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "messageType": {
+          "type": "string",
+          "enum": ["chat", "validation_summary"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "schoolAuthorizedEmail",
+        "senderRole",
+        "senderName",
+        "senderEmail",
+        "authorUid",
+        "body",
+        "messageType",
+        "createdAt"
+      ]
+    },
+    "InvisiblePdfDispatch": {
+      "title": "InvisiblePdfDispatch",
+      "description": "Envoi invisible du récapitulatif détaillé PDF destiné uniquement au photographe (création lors de la validation, lecture réservée à l'administrateur, immuable).",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "selectedDates": {
+          "type": "array",
+          "description": "Dates validées (max 30)."
+        },
+        "backdropName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "packagingName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "packagingUnitCost": {
+          "type": "number"
+        },
+        "siblings": {
+          "type": "string",
+          "enum": ["oui", "non"]
+        },
+        "accessHours": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "catalogSummary": {
+          "type": "array",
+          "description": "Lignes de produits validées (max 100)."
+        },
+        "emailDispatched": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reference",
+        "schoolId",
+        "schoolName",
+        "authorUid",
+        "selectedDates",
+        "backdropName",
+        "packagingName",
+        "packagingUnitCost",
+        "siblings",
+        "accessHours",
+        "notes",
+        "catalogSummary",
+        "emailDispatched",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/studio": {
+      "schema": { "$ref": "#/entities/StudioCatalogSettings" },
+      "description": "Catalogue, tarifs, conditionnements et fonds configurés par le photographe."
+    },
+    "/settings/private": {
+      "schema": { "$ref": "#/entities/PhotographerPrivateSettings" },
+      "description": "Paramètres confidentiels du photographe (email de réception PDF, agenda)."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/AuthorizedSchool" },
+      "description": "Liste des écoles autorisées par le photographe."
+    },
+    "/authorizedEmails/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmailLink" },
+      "description": "Index O(1) d'autorisation par email normalisé."
+    },
+    "/projects/{schoolId}": {
+      "schema": { "$ref": "#/entities/SchoolProject" },
+      "description": "Projet photo configuré par une école autorisée."
+    },
+    "/schools/{schoolId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SchoolMessage" },
+      "description": "Messages immuables (append-only) entre une école et le photographe."
+    },
+    "/pdfDispatches/{dispatchId}": {
+      "schema": { "$ref": "#/entities/InvisiblePdfDispatch" },
+      "description": "Archives invisibles des récapitulatifs PDF envoyés au photographe lors de chaque validation."
+    }
+  }
+}

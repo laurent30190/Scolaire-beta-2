@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Configurateur Photo Scolaire">
+  <rect width="512" height="512" rx="112" fill="#1E3A8A" />
+  <rect x="96" y="148" width="320" height="224" rx="40" fill="#F8FAFC" />
+  <path d="M188 148l22-34a20 20 0 0 1 17-9h58a20 20 0 0 1 17 9l22 34z" fill="#F8FAFC" />
+  <circle cx="256" cy="260" r="74" fill="#1E3A8A" />
+  <circle cx="256" cy="260" r="46" fill="#F8FAFC" />
+  <circle cx="256" cy="260" r="24" fill="#1E3A8A" />
+  <circle cx="352" cy="198" r="14" fill="#16A34A" />
+</svg>
