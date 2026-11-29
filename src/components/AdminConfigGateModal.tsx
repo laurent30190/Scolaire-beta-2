@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { Lock, LogIn, ShieldAlert, X } from 'lucide-react';
+
+// Code d'accès photographe (modifiable ici directement sur GitHub)
+const ADMIN_ACCESS_CODE = 'LS182sl';
 
 interface AdminConfigGateModalProps {
   isOpen: boolean;
@@ -19,73 +22,22 @@ export default function AdminConfigGateModal({
   onGoogleSignIn,
   onUnlocked,
 }: AdminConfigGateModalProps) {
-  const [statusLoading, setStatusLoading] = useState(true);
-  const [codeConfigured, setCodeConfigured] = useState(true);
   const [codeInput, setCodeInput] = useState('');
-  const [confirmCodeInput, setConfirmCodeInput] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let active = true;
-    setStatusLoading(true);
-    setError('');
-    setCodeInput('');
-    setConfirmCodeInput('');
-
-    fetch('/api/admin-code/status')
-      .then((res) => res.json())
-      .then((data: { configured?: boolean }) => {
-        if (active) {
-          setCodeConfigured(Boolean(data.configured));
-          setStatusLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setCodeConfigured(true);
-          setStatusLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (!codeConfigured && codeInput.trim() !== confirmCodeInput.trim()) {
-      setError('Les deux codes ne correspondent pas.');
+    if (codeInput.trim() !== ADMIN_ACCESS_CODE) {
+      setError('Code de configuration incorrect.');
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const endpoint = codeConfigured ? '/api/admin-code/verify' : '/api/admin-code/setup';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: codeInput.trim() }),
-      });
-
-      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setError(data.error || 'Code refusé.');
-        return;
-      }
-
-      onUnlocked(data.token);
-    } catch {
-      setError('Impossible de vérifier le code pour le moment.');
-    } finally {
-      setSubmitting(false);
-    }
+    setCodeInput('');
+    onUnlocked('admin-unlocked');
   };
 
   return (
@@ -112,7 +64,6 @@ export default function AdminConfigGateModal({
               <p className="text-xs text-slate-500">Accès protégé par code</p>
             </div>
           </div>
-
           <button
             type="button"
             onClick={onClose}
@@ -140,34 +91,21 @@ export default function AdminConfigGateModal({
               </button>
             </div>
           ) : !isAdmin ? (
-            <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50/80 p-4 text-sm text-red-900">
-              <ShieldAlert className="h-5 w-5 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
+            <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+              <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p>
-                Cet espace est strictement réservé au compte administrateur du photographe. Le
-                compte connecté ({user.email}) n’a pas les droits de configuration.
+                Ce compte Google ({user.email}) n’est pas autorisé à accéder à la configuration
+                photographe.
               </p>
             </div>
-          ) : statusLoading ? (
-            <p className="py-6 text-center text-sm text-slate-500">Chargement…</p>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {!codeConfigured ? (
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Première ouverture : définissez le code secret qui verrouillera votre menu
-                  Configuration (4 à 32 caractères).
-                </p>
-              ) : (
-                <p className="text-sm text-slate-600">
-                  Saisissez votre code secret pour ouvrir la configuration.
-                </p>
-              )}
-
               <div>
                 <label
                   htmlFor="admin-config-code"
                   className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  {codeConfigured ? 'Code de configuration' : 'Créer votre code secret'}
+                  Code de configuration
                 </label>
                 <input
                   id="admin-config-code"
@@ -183,54 +121,18 @@ export default function AdminConfigGateModal({
                 />
               </div>
 
-              {!codeConfigured && (
-                <div>
-                  <label
-                    htmlFor="admin-config-code-confirm"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Confirmer le code secret
-                  </label>
-                  <input
-                    id="admin-config-code-confirm"
-                    type="password"
-                    required
-                    minLength={4}
-                    maxLength={32}
-                    value={confirmCodeInput}
-                    onChange={(e) => setConfirmCodeInput(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
-                  />
-                </div>
-              )}
-
               {error && (
-                <p role="alert" className="text-xs font-medium text-red-700">
+                <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                   {error}
                 </p>
               )}
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-xl bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400"
-                >
-                  {submitting
-                    ? 'Vérification…'
-                    : codeConfigured
-                    ? 'Déverrouiller'
-                    : 'Enregistrer et ouvrir'}
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-950"
+              >
+                Déverrouiller l’espace photographe
+              </button>
             </form>
           )}
         </div>
