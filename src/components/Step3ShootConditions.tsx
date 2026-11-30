@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Expand, Lock, X } from 'lucide-react';
+import { DEFAULT_SEASONS, DEFAULT_SUMMER_CLOSURE } from '../config';
 import { getUnavailableDatesForMonth } from '../services/calendarService';
-import type { ShootConditions, StudioBackdrop } from '../types';
+import type {
+  SeasonConfig,
+  ShootConditions,
+  StudioBackdrop,
+  SummerClosureConfig,
+} from '../types';
 import {
   capitalizeFirst,
   formatFrenchDateLong,
   toISODateString,
 } from '../utils/formatters';
+import { getActiveSeason, getSeasonForDate } from '../utils/seasons';
 
 const WEEK_DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
@@ -19,6 +26,9 @@ interface Step3ShootConditionsProps {
   onSelectBackdrop: (backdropId: string) => void;
   shootConditions: ShootConditions;
   onChangeShootConditions: (next: ShootConditions) => void;
+  seasons?: SeasonConfig[];
+  summerClosure?: SummerClosureConfig;
+  readOnlyDates?: boolean;
 }
 
 export default function Step3ShootConditions({
@@ -30,6 +40,9 @@ export default function Step3ShootConditions({
   onSelectBackdrop,
   shootConditions,
   onChangeShootConditions,
+  seasons = DEFAULT_SEASONS,
+  summerClosure = DEFAULT_SUMMER_CLOSURE,
+  readOnlyDates = false,
 }: Step3ShootConditionsProps) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -96,14 +109,11 @@ export default function Step3ShootConditions({
   const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
 
   const calendarCells: Array<Date | null> = [];
-  for (let i = 0; i < startOffset; i++) {
-    calendarCells.push(null);
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    calendarCells.push(new Date(viewYear, viewMonth, d));
-  }
+  for (let i = 0; i < startOffset; i++) calendarCells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) calendarCells.push(new Date(viewYear, viewMonth, d));
 
   const enabledBackdrops = availableBackdrops.filter((b) => b.enabled !== false);
+  const activeSeason = getActiveSeason(selectedDates, seasons, summerClosure);
 
   return (
     <div className="space-y-8">
@@ -203,15 +213,14 @@ export default function Step3ShootConditions({
         </div>
       </section>
 
-      {/* 2. CONDITIONS PRATIQUES DE PRISE DE VUE (sans redemander les infos de l'école) */}
+      {/* 2. CONDITIONS PRATIQUES */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <div className="pb-5 border-b border-slate-100">
           <h2 className="text-lg font-bold text-[#1E3A8A]">
             2. Conditions pratiques de prise de vue
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Précisez uniquement les éléments d’organisation pour le jour de la séance (les
-            coordonnées de votre école sont déjà enregistrées).
+            Précisez uniquement les éléments d’organisation pour le jour de la séance.
           </p>
         </div>
 
@@ -252,12 +261,12 @@ export default function Step3ShootConditions({
             <input
               id="accessHours"
               type="text"
-              placeholder="Ex. : Accès possible dès 7h45 par le portail principal"
+              placeholder="Ex. : Accès possible dès 7h45"
               value={shootConditions.accessHours}
               onChange={(e) =>
                 onChangeShootConditions({ ...shootConditions, accessHours: e.target.value })
               }
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none"
             />
           </div>
         </div>
@@ -269,24 +278,24 @@ export default function Step3ShootConditions({
           <textarea
             id="shootNotes"
             rows={3}
-            placeholder="Ex. : Salle dédiée au RDC, sieste des maternelles de 13h à 14h30, sorties scolaires, accès parking..."
+            placeholder="Ex. : Salle dédiée au RDC, sieste des maternelles, accès parking..."
             value={shootConditions.notes}
             onChange={(e) =>
               onChangeShootConditions({ ...shootConditions, notes: e.target.value })
             }
-            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none"
           />
         </div>
       </section>
 
-      {/* 3. CALENDRIER DES DISPONIBILITÉS */}
+      {/* 3. CALENDRIER DES DISPONIBILITÉS + 3 SAISONS */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-100">
           <div>
-            <h2 className="text-lg font-bold text-[#1E3A8A]">3. Choix de la date de séance</h2>
+            <h2 className="text-lg font-bold text-[#1E3A8A]">3. Choix de la date & période</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Cliquez sur un ou plusieurs jours libres (vert) selon la taille de votre
-              établissement. Les jours déjà pris restent strictement anonymes.
+              Les tarifs du catalogue s’adaptent automatiquement selon la période choisie. Aucune
+              prise de vue de début juin à la rentrée.
             </p>
           </div>
 
@@ -298,7 +307,7 @@ export default function Step3ShootConditions({
                   setViewYear(today.getFullYear());
                   setViewMonth(today.getMonth());
                 }}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
               >
                 Mois actuel
               </button>
@@ -306,7 +315,7 @@ export default function Step3ShootConditions({
             <button
               type="button"
               onClick={handlePrevMonth}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
               aria-label="Mois précédent"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -317,13 +326,35 @@ export default function Step3ShootConditions({
             <button
               type="button"
               onClick={handleNextMonth}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
               aria-label="Mois suivant"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </div>
+
+        {/* Cartes des 3 périodes tarifaires */}
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {seasons.map((s) => (
+            <div
+              key={s.id}
+              className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs"
+            >
+              <p className="font-bold text-[#1E3A8A]">
+                {s.label} · {s.priceTierLabel}
+              </p>
+              <p className="mt-0.5 text-slate-500">{s.description}</p>
+            </div>
+          ))}
+        </div>
+
+        {readOnlyDates && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Accès APE : vous pouvez consulter les dates sans les modifier.</span>
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600">
           <span className="inline-flex items-center gap-2">
@@ -340,7 +371,7 @@ export default function Step3ShootConditions({
           </span>
           <span className="inline-flex items-center gap-2">
             <span className="h-3.5 w-3.5 rounded border border-slate-200 bg-slate-100" />
-            <span>Week-end ou passé</span>
+            <span>Week-end / Passé / Fermeture été</span>
           </span>
         </div>
 
@@ -367,39 +398,39 @@ export default function Step3ShootConditions({
               const weekday = dateObj.getDay();
               const isWeekend = weekday === 0 || weekday === 6;
               const isPast = dateObj < today;
-              const isBooked = !isWeekend && !isPast && unavailableDates.has(iso);
+              const season = getSeasonForDate(iso, seasons, summerClosure);
+              const isClosedPeriod = season === null;
+              const isBooked = !isWeekend && !isPast && !isClosedPeriod && unavailableDates.has(iso);
               const isSelected = selectedDates.includes(iso);
-              const isAvailable = !isWeekend && !isPast && !isBooked;
+              const isAvailable = !isWeekend && !isPast && !isClosedPeriod && !isBooked;
 
               let buttonClass =
                 'border-slate-200/70 bg-slate-50 text-slate-400 cursor-not-allowed';
-              let statusText = 'Fermé';
+              let statusText = isClosedPeriod ? 'Fermé' : 'Passé';
 
-              if (isPast && !isWeekend) {
-                statusText = 'Passé';
-              } else if (isBooked) {
+              if (isBooked) {
                 buttonClass =
                   'border-red-200/90 bg-red-50/80 text-red-700/80 cursor-not-allowed';
-                statusText = 'Indisponible';
+                statusText = 'Indispo.';
               } else if (isSelected) {
                 buttonClass =
                   'border-emerald-700 bg-emerald-600 text-white cursor-pointer font-semibold ring-2 ring-emerald-200';
-                statusText = 'Sélectionné';
+                statusText = 'Choisi';
               } else if (isAvailable) {
                 buttonClass =
                   'border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100 hover:border-emerald-300 cursor-pointer font-medium';
-                statusText = 'Libre';
+                statusText = season.label;
               }
 
               return (
                 <button
                   key={iso}
                   type="button"
-                  disabled={!isAvailable && !isSelected}
-                  onClick={() => (isAvailable || isSelected) && onToggleDate(iso)}
+                  disabled={readOnlyDates || (!isAvailable && !isSelected)}
+                  onClick={() => !readOnlyDates && (isAvailable || isSelected) && onToggleDate(iso)}
                   aria-label={`${dateObj.getDate()} ${monthTitle} — ${statusText}`}
                   aria-pressed={isSelected}
-                  className={`flex h-12 sm:h-14 flex-col items-center justify-center rounded-xl border text-sm tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] ${buttonClass}`}
+                  className={`flex h-12 sm:h-14 flex-col items-center justify-center rounded-xl border text-sm tabular-nums transition-colors duration-150 ${buttonClass}`}
                 >
                   <span>{dateObj.getDate()}</span>
                   {isBooked && (
@@ -430,21 +461,20 @@ export default function Step3ShootConditions({
             </p>
           ) : (
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-700">
-                Date{selectedDates.length > 1 ? 's' : ''} retenue
-                {selectedDates.length > 1 ? 's' : ''} ({selectedDates.length}) :
+              <p className="text-xs font-semibold text-[#1E3A8A]">
+                Période retenue : {activeSeason.label} — {activeSeason.priceTierLabel}
               </p>
               <div className="flex flex-wrap gap-2">
                 {selectedDates.map((iso) => (
                   <button
                     key={iso}
                     type="button"
-                    onClick={() => onToggleDate(iso)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100/80 transition-colors"
-                    title="Retirer cette date"
+                    disabled={readOnlyDates}
+                    onClick={() => !readOnlyDates && onToggleDate(iso)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100/80 transition-colors disabled:opacity-75"
                   >
                     <span>{capitalizeFirst(formatFrenchDateLong(iso))}</span>
-                    <X className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                    {!readOnlyDates && <X className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />}
                   </button>
                 ))}
               </div>
@@ -453,13 +483,11 @@ export default function Step3ShootConditions({
         </div>
       </section>
 
-      {/* LIGHTBOX APERÇU FOND PHOTO */}
       {lightboxBackdrop && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs no-print"
           role="dialog"
           aria-modal="true"
-          aria-label={`Aperçu ${lightboxBackdrop.name}`}
           onClick={() => setLightboxBackdrop(null)}
         >
           <div
