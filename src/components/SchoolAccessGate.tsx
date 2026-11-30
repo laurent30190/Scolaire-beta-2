@@ -1,185 +1,195 @@
-import { useEffect, useRef, useState } from 'react';
-import { Lock, Send, X } from 'lucide-react';
-import { sendImmutableMessage } from '../services/firestoreService';
-import type { AuthorizedSchool, SchoolMessage } from '../types';
+import { useState } from 'react';
+import type { User } from 'firebase/auth';
+import { ArrowRight, KeyRound, Lock, Settings, ShieldCheck } from 'lucide-react';
+import { loginWithUniqueAccessCode } from '../services/firestoreService';
+import type { AuthorizedSchool } from '../types';
 
-interface MessagingDrawerProps {
-  isOpen: boolean;
-  onClose: () => void;
-  school: AuthorizedSchool;
-  messages: SchoolMessage[];
-  senderRole: 'school' | 'photographer' | 'ape';
-  senderName: string;
-  canSend?: boolean;
+interface SchoolAccessGateProps {
+  brandName: string;
+  studioSubtitle: string;
+  user?: User | null;
+  authLoading?: boolean;
+  isAdmin: boolean;
+  matchingSchools?: AuthorizedSchool[];
+  allSchoolsForAdmin: AuthorizedSchool[];
+  accessError: string;
+  onGoogleSignIn?: () => Promise<void>;
+  onSignOut?: () => Promise<void>;
+  onVerifySchoolCode?: (code: string) => void;
+  onLoginSuccess?: (school: AuthorizedSchool, role: 'school' | 'ape') => void;
+  onAdminSelectPreviewSchool: (school: AuthorizedSchool) => void;
+  onOpenAdminConfig: () => void;
 }
 
-function formatMessageTime(msg: SchoolMessage): string {
-  if (!msg.createdAt || typeof msg.createdAt.toDate !== 'function') {
-    return 'À l’instant';
-  }
-  return new Intl.DateTimeFormat('fr-FR', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(msg.createdAt.toDate());
-}
+export default function SchoolAccessGate({
+  brandName,
+  studioSubtitle,
+  isAdmin,
+  allSchoolsForAdmin,
+  accessError,
+  onVerifySchoolCode,
+  onLoginSuccess,
+  onAdminSelectPreviewSchool,
+  onOpenAdminConfig,
+}: SchoolAccessGateProps) {
+  const [schoolCode, setSchoolCode] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [localError, setLocalError] = useState('');
 
-export default function MessagingDrawer({
-  isOpen,
-  onClose,
-  school,
-  messages,
-  senderRole,
-  senderName,
-  canSend = true,
-}: MessagingDrawerProps) {
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  const endRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (isOpen) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [isOpen, messages.length]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-  const handleSend = async (e: React.FormEvent) => {
+  const handleCodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSend) return;
-    const text = draft.trim();
-    if (!text || sending) return;
+    const clean = schoolCode.trim();
+    if (!clean) return;
 
-    setSending(true);
-    setError('');
+    if (!onLoginSuccess && onVerifySchoolCode) {
+      onVerifySchoolCode(clean);
+      return;
+    }
+
+    setLocalError('');
+    setLoading(true);
     try {
-      await sendImmutableMessage({
-        school,
-        senderRole,
-        senderName,
-        body: text,
-        messageType: 'chat',
-      });
-      setDraft('');
+      const result = await loginWithUniqueAccessCode(clean);
+      onLoginSuccess?.(result.school, result.role);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Impossible d'envoyer le message.");
+      setLocalError(
+        err instanceof Error ? err.message : 'Code invalide ou accès désactivé.'
+      );
     } finally {
-      setSending(false);
+      setLoading(false);
     }
   };
 
+  const displayedError = localError || accessError;
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs no-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Messagerie avec le photographe"
-      onClick={onClose}
-    >
-      <div
-        className="flex h-full w-full max-w-lg flex-col bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
-          <div>
-            <h2 className="text-base font-bold text-[#1E3A8A]">
-              Messagerie · {school.schoolName}
-            </h2>
-            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-              <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-              <span>Historique certifié : les messages ne peuvent être ni modifiés ni supprimés.</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Fermer la messagerie"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <div className="min-h-[calc(100vh-73px)] flex items-center justify-center px-4 py-12">
+      <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <p className="text-xs font-medium text-slate-500">
+          Espace privé Direction d’école &amp; APE · {studioSubtitle}
+        </p>
+        <h1 className="mt-1.5 text-2xl font-bold text-[#1E3A8A]">
+          Configurateur de Projet Photo Scolaire
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          Saisissez simplement le code d’accès unique remis par <strong>{brandName}</strong> (code
+          école ou code APE). Aucun compte Google n’est nécessaire.
+        </p>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 bg-[#F8FAFC]">
-          {messages.length === 0 ? (
-            <div className="py-12 text-center">
-              <p className="text-sm font-medium text-slate-700">Aucun message pour le moment</p>
-              <p className="mt-1 text-xs text-slate-500 max-w-xs mx-auto">
-                Posez vos questions sur les tarifs, le planning ou la logistique directement au
-                photographe.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const isOwn = msg.senderRole === senderRole;
-              const isValidation = msg.messageType === 'validation_summary';
-
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
-                >
-                  <div className="mb-1 flex items-center gap-2 text-[11px] text-slate-500">
-                    <span className="font-semibold text-slate-700">{msg.senderName}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">{formatMessageTime(msg)}</span>
-                  </div>
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line ${
-                      isValidation
-                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-950'
-                        : isOwn
-                        ? 'bg-[#1E3A8A] text-white'
-                        : 'border border-slate-200 bg-white text-slate-800'
-                    }`}
+        {isAdmin ? (
+          <div className="mt-6 space-y-5">
+            <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="h-5 w-5 text-[#1E3A8A] shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-[#1E3A8A]">Espace photographe actif</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    Ouvrez la Configuration pour gérer vos écoles, vos comptes APE, vos saisons et
+                    vos tarifs.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenAdminConfig}
+                    className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950"
                   >
-                    {msg.body}
-                  </div>
+                    <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                    Ouvrir la Configuration
+                  </button>
                 </div>
-              );
-            })
-          )}
-          <div ref={endRef} />
-        </div>
+              </div>
+            </div>
 
-        {canSend ? (
-          <form onSubmit={handleSend} className="border-t border-slate-200 bg-white p-4 space-y-2">
-            {error && <p className="text-xs text-red-700">{error}</p>}
-            <div className="flex items-end gap-2">
-              <textarea
-                rows={2}
-                maxLength={3000}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="Écrire un message au photographe…"
-                className="flex-1 resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
-              />
-              <button
-                type="submit"
-                disabled={!draft.trim() || sending}
-                className="flex h-11 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300 whitespace-nowrap shrink-0"
+            {allSchoolsForAdmin.length > 0 && (
+              <div className="pt-2 border-t border-slate-100">
+                <p className="text-xs font-semibold text-slate-700 mb-2.5">
+                  Aperçu rapide d’un établissement :
+                </p>
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+                  {allSchoolsForAdmin.map((school) => (
+                    <button
+                      key={school.id}
+                      type="button"
+                      onClick={() => onAdminSelectPreviewSchool(school)}
+                      className="flex w-full items-center justify-between gap-3 bg-white px-4 py-3 text-left hover:bg-slate-50 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {school.schoolName}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {[
+                            school.city,
+                            `Code : ${school.accessCode}`,
+                            school.apeEnabled && school.apeCode ? `APE : ${school.apeCode}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-[#1E3A8A] shrink-0" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={handleCodeSubmit} className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="school-access-code"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                Envoyer
+                Code d’accès unique (École ou APE)
+              </label>
+              <div className="relative">
+                <KeyRound
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="school-access-code"
+                  type="text"
+                  required
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="Ex. : 2030LS"
+                  value={schoolCode}
+                  onChange={(e) => setSchoolCode(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-3 text-sm font-mono uppercase tracking-wide text-slate-900 placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                />
+              </div>
+            </div>
+
+            {displayedError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+              >
+                {displayedError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-3 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400"
+            >
+              {loading ? 'Vérification…' : 'Accéder au configurateur'}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <div className="pt-4 border-t border-slate-100 flex justify-center">
+              <button
+                type="button"
+                onClick={onOpenAdminConfig}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-[#1E3A8A]"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                Accès Photographe
               </button>
             </div>
           </form>
-        ) : (
-          <div className="border-t border-slate-200 bg-amber-50 p-4 text-center text-xs text-amber-900">
-            Consultation seule : l’envoi de messages n’est pas activé pour ce compte APE.
-          </div>
         )}
       </div>
     </div>
