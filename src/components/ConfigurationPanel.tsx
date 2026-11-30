@@ -130,7 +130,6 @@ export default function ConfigurationPanel({
   const [currentCode, setCurrentCode] = useState('');
   const [newAdminCode, setNewAdminCode] = useState('');
 
-  // Nouvelle école + option APE
   const [newSchool, setNewSchool] = useState({
     schoolName: '',
     city: '',
@@ -148,7 +147,6 @@ export default function ConfigurationPanel({
   const [editingApeSchool, setEditingApeSchool] = useState<AuthorizedSchool | null>(null);
   const [confirmDeleteSchoolId, setConfirmDeleteSchoolId] = useState<string | null>(null);
 
-  // Nouveau produit
   const [newProd, setNewProd] = useState<{
     categoryId: CatalogCategoryId;
     name: string;
@@ -163,7 +161,6 @@ export default function ConfigurationPanel({
     recommendedPrice: '10.00',
   });
 
-  // Nouveau conditionnement (positif ou négatif)
   const [newPack, setNewPack] = useState({
     name: '',
     highlight: '',
@@ -171,7 +168,6 @@ export default function ConfigurationPanel({
     unitCost: '0.00',
   });
 
-  // Nouveau fond
   const [newBackdrop, setNewBackdrop] = useState({
     name: '',
     subtitle: '',
@@ -262,7 +258,6 @@ export default function ConfigurationPanel({
     }
   };
 
-  // --- ÉCOLES & APE ---
   const handleAddSchool = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSchool.schoolName.trim() || !newSchool.authorizedEmail.trim()) return;
@@ -350,7 +345,6 @@ export default function ConfigurationPanel({
     }
   };
 
-  // --- CATALOGUE ---
   const handleAddProduct = () => {
     if (!newProd.name.trim()) return;
     const net = Math.max(0, Number.parseFloat(newProd.netPrice.replace(',', '.')) || 0);
@@ -378,7 +372,6 @@ export default function ConfigurationPanel({
     void persistStudio({ products: nextList });
   };
 
-  // --- CONDITIONNEMENTS ---
   const formatPackagingImpact = (val: number) => {
     if (val === 0) return 'Conditionnement inclus (0,00 € ajouté)';
     if (val < 0) return `Moins cher : +${formatEuro(Math.abs(val))} d’économie par commande`;
@@ -408,7 +401,6 @@ export default function ConfigurationPanel({
     void persistStudio({ packagingOptions: nextList });
   };
 
-  // --- FONDS PHOTO ---
   const handleAddBackdrop = () => {
     if (!newBackdrop.name.trim()) return;
     const nextList: StudioBackdrop[] = [
@@ -428,7 +420,6 @@ export default function ConfigurationPanel({
     void persistStudio({ backdrops: nextList });
   };
 
-  // --- MESSAGERIE ---
   const handleSendPhotographerReply = async (e: React.FormEvent) => {
     e.preventDefault();
     const school = schools.find((s) => s.id === selectedSchoolIdForChat);
@@ -452,7 +443,6 @@ export default function ConfigurationPanel({
     }
   };
 
-  // --- PARAMÈTRES SAISONS + EMAILJS + STUDIO ---
   const handleSaveAllSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -581,9 +571,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 1 : ÉCOLES & COMPTES APE                                          */}
-      {/* ===================================================================== */}
       {activeTab === 'schools' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -656,7 +643,6 @@ export default function ConfigurationPanel({
                 />
               </div>
 
-              {/* Bloc compte APE optionnel */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                 <label className="flex items-center gap-2.5 text-sm font-semibold text-[#1E3A8A] cursor-pointer">
                   <input
@@ -849,7 +835,6 @@ export default function ConfigurationPanel({
             )}
           </section>
 
-          {/* Modale édition APE d'une école existante */}
           {editingApeSchool && (
             <div
               className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
@@ -949,9 +934,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 2 : CATALOGUE & PRIX                                              */}
-      {/* ===================================================================== */}
       {activeTab === 'catalog' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1114,9 +1096,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 3 : CONDITIONNEMENTS (0 € = ÉCO SIMPLE, +X € CLASSIQUE, -X € BAS) */}
-      {/* ===================================================================== */}
       {activeTab === 'packaging' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1257,9 +1236,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 4 : FONDS PHOTO                                                   */}
-      {/* ===================================================================== */}
       {activeTab === 'backdrops' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1409,9 +1385,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 5 : MESSAGERIE                                                    */}
-      {/* ===================================================================== */}
       {activeTab === 'messages' && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="border-b border-slate-100 px-6 py-4">
@@ -1531,16 +1504,12 @@ export default function ConfigurationPanel({
         </section>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 6 : SAISONS, NOTIFICATIONS EMAILJS & ARCHIVES PDF                 */}
-      {/* ===================================================================== */}
       {activeTab === 'settings' && (
         <div className="space-y-6">
           <form
             onSubmit={handleSaveAllSettings}
             className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6"
           >
-            {/* Réglage des 3 Saisons */}
             <div className="space-y-4">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
@@ -1640,7 +1609,6 @@ export default function ConfigurationPanel({
               </div>
             </div>
 
-            {/* Notifications E-mail EmailJS */}
             <div className="pt-5 border-t border-slate-100 space-y-4">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
@@ -1706,7 +1674,6 @@ export default function ConfigurationPanel({
               </div>
             </div>
 
-            {/* Identité studio + dates bloquées */}
             <div className="pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1795,7 +1762,6 @@ export default function ConfigurationPanel({
             </div>
           </form>
 
-          {/* Archives PDF */}
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="border-b border-slate-100 px-6 py-4">
               <h2 className="text-base font-bold text-[#1E3A8A]">
@@ -1864,7 +1830,6 @@ export default function ConfigurationPanel({
             )}
           </section>
 
-          {/* Changer le code secret photographe */}
           <form
             onSubmit={handleChangeAdminCode}
             className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
