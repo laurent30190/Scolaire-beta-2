@@ -19,13 +19,26 @@ export default function PWAInstallButton() {
     setModalOpen(true);
   };
 
+  const handleDownloadShortcut = () => {
+    const content = `[InternetShortcut]\r\nURL=${window.location.origin}\r\n`;
+    const blob = new Blob([content], { type: 'application/internet-shortcut' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Configurateur Photo Scolaire.url';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const handleCopyUrl = async () => {
     try {
       await navigator.clipboard.writeText(window.location.origin);
       setCopiedUrl(true);
       window.setTimeout(() => setCopiedUrl(false), 2500);
     } catch {
-      // Presse-papiers indisponible dans certains contextes restreints
+      // Presse-papiers indisponible
     }
   };
 
@@ -35,11 +48,11 @@ export default function PWAInstallButton() {
         type="button"
         onClick={handleClick}
         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#1E3A8A] hover:border-[#1E3A8A] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        title="Installer l'application sur PC ou smartphone"
-        aria-label="Installer l'application sur PC ou smartphone"
+        title="Créer un raccourci sur le bureau"
+        aria-label="Créer un raccourci sur le bureau"
       >
-        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="hidden sm:inline">Installer</span>
+        <Laptop className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="hidden sm:inline">Créer raccourci sur le bureau</span>
       </button>
 
       {modalOpen && (
@@ -60,11 +73,11 @@ export default function PWAInstallButton() {
                   id="pwa-install-title"
                   className="text-lg font-bold tracking-tight text-[#1E3A8A]"
                 >
-                  Installer sur PC ou smartphone
+                  Créer un raccourci sur le bureau
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Installez le configurateur comme une véritable application sur votre ordinateur,
-                  tablette ou téléphone, accessible directement depuis votre écran d’accueil.
+                  Ajoutez un accès direct au configurateur sur le bureau de votre ordinateur ou
+                  l’écran d’accueil de votre téléphone.
                 </p>
               </div>
               <button
@@ -80,7 +93,7 @@ export default function PWAInstallButton() {
             {canNativeInstall && (
               <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between gap-3">
                 <p className="text-sm font-medium text-emerald-900">
-                  Installation directe disponible sur cet appareil.
+                  Création directe du raccourci disponible sur ce navigateur.
                 </p>
                 <button
                   type="button"
@@ -90,22 +103,21 @@ export default function PWAInstallButton() {
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#172f73] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Installer maintenant
+                  <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+                  Créer le raccourci
                 </button>
               </div>
             )}
 
             {isInIframe && !canNativeInstall && (
               <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                Vous consultez l’application dans une fenêtre d’aperçu. Une fois ouverte directement
-                dans un onglet de votre navigateur (adresse publiée du site), le bouton
-                d’installation automatique s’activera en un clic.
+                Ouvrez le site dans un onglet normal du navigateur pour activer la création directe
+                du raccourci.
               </div>
             )}
 
             <div className="mt-5 space-y-3">
-              {/* PC / Mac */}
+              {/* PC Windows : téléchargement direct du raccourci .url */}
               <div
                 className={`rounded-xl border p-4 ${
                   !isIOS && !isAndroid
@@ -113,14 +125,24 @@ export default function PWAInstallButton() {
                     : 'border-slate-200 bg-white'
                 }`}
               >
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Laptop className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-                  <span>Ordinateur (Windows, Mac, Linux)</span>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <Laptop className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                    <span>Ordinateur (Windows / Mac)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadShortcut}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#172f73] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Télécharger le raccourci
+                  </button>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Ouvrez le site dans <strong>Google Chrome</strong> ou <strong>Microsoft Edge</strong>,
-                  puis cliquez sur l’icône <strong>Installer</strong> dans la barre d’adresse en haut
-                  à droite (ou menu <span className="font-semibold">⋮ → Enregistrer et partager → Installer</span>).
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                  Téléchargez le raccourci puis glissez-le sur votre <strong>Bureau</strong> (ou
+                  dans Chrome/Edge : menu <strong>⋮ → Cast, enregistrer et partager → Créer un
+                  raccourci</strong>).
                 </p>
               </div>
 
@@ -137,8 +159,7 @@ export default function PWAInstallButton() {
                   <span>Smartphone Android (Chrome)</span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Touchez le menu <strong>⋮</strong> en haut à droite du navigateur, puis sélectionnez{' '}
-                  <strong>Installer l’application</strong> ou{' '}
+                  Menu <strong>⋮</strong> en haut à droite →{' '}
                   <strong>Ajouter à l’écran d’accueil</strong>.
                 </p>
               </div>
@@ -156,9 +177,8 @@ export default function PWAInstallButton() {
                   <span>iPhone &amp; iPad (Safari)</span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Dans <strong>Safari</strong>, touchez le bouton <strong>Partager</strong> en bas de
-                  l’écran, faites défiler puis touchez{' '}
-                  <strong>Sur l’écran d’accueil</strong> et validez par <strong>Ajouter</strong>.
+                  Bouton <strong>Partager</strong> en bas →{' '}
+                  <strong>Sur l’écran d’accueil</strong> → <strong>Ajouter</strong>.
                 </p>
               </div>
             </div>
