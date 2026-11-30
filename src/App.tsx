@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { LogOut, MessageSquare, Settings } from 'lucide-react';
-import { DEFAULT_PRIVATE_SETTINGS, DEFAULT_STUDIO_SETTINGS } from './config';
+import {
+  DEFAULT_APE_PERMISSIONS,
+  DEFAULT_PRIVATE_SETTINGS,
+  DEFAULT_SEASONS,
+  DEFAULT_STUDIO_SETTINGS,
+  DEFAULT_SUMMER_CLOSURE,
+} from './config';
 import AdminConfigGateModal from './components/AdminConfigGateModal';
 import ConfigurationPanel from './components/ConfigurationPanel';
 import MessagingDrawer from './components/MessagingDrawer';
@@ -15,10 +21,11 @@ import Step3ShootConditions from './components/Step3ShootConditions';
 import Step4Summary from './components/Step4Summary';
 import Stepper from './components/Stepper';
 import SummarySidebar from './components/SummarySidebar';
-import { ADMIN_EMAIL, auth, googleProvider } from './firebase';
+import { auth } from './firebase';
 import {
+  clearSessionsOnLogout,
+  ensureAnonymousSession,
   ensureStudioSettingsSeeded,
-  findAuthorizedSchoolsForEmail,
   loadSchoolProject,
   saveSchoolProject,
   subscribeToAllSchools,
@@ -27,6 +34,7 @@ import {
   subscribeToStudioSettings,
 } from './services/firestoreService';
 import type {
+  ApePermissions,
   AuthorizedSchool,
   ConfiguredProduct,
   PhotographerPrivateSettings,
@@ -36,6 +44,7 @@ import type {
   StudioCatalogSettings,
 } from './types';
 import { downloadSummaryPdf } from './utils/pdfGenerator';
+import { getActiveSeason, roundSeasonPrice } from './utils/seasons';
 
 const DEFAULT_SHOOT_CONDITIONS: ShootConditions = {
   siblings: 'oui',
@@ -51,20 +60,18 @@ const TOP_NAV_STEPS: Array<{ step: StepNumber; label: string }> = [
 ];
 
 export default function App() {
-  // --- AUTHENTIFICATION ---
   const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [matchingSchools, setMatchingSchools] = useState<AuthorizedSchool[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [allSchoolsAdmin, setAllSchoolsAdmin] = useState<AuthorizedSchool[]>([]);
   const [activeSchool, setActiveSchool] = useState<AuthorizedSchool | null>(null);
-  const [accessError, setAccessError] = useState('');
+  const [activeAccessRole, setActiveAccessRole] = useState<'school' | 'ape' | 'photographer'>(
+    'school'
+  );
 
-  // --- CONFIGURATION PHOTOGRAPHE (ROUE CRANTÉE + CODE) ---
   const [adminGateOpen, setAdminGateOpen] = useState(false);
   const [adminSessionToken, setAdminSessionToken] = useState<string | null>(null);
   const [showAdminConfig, setShowAdminConfig] = useState(false);
 
-  // --- DONNÉES STUDIO DYNAMIQUES (FIRESTORE) ---
   const [studioSettings, setStudioSettings] = useState<StudioCatalogSettings>(
     DEFAULT_STUDIO_SETTINGS
   );
@@ -72,7 +79,6 @@ export default function App() {
     DEFAULT_PRIVATE_SETTINGS
   );
 
-  // --- ÉTAT DU PARCOURS ÉCOLE (4 ÉTAPES) ---
   const [currentStep, setCurrentStep] = useState<StepNumber>(1);
   const [maxVisitedStep, setMaxVisitedStep] = useState<StepNumber>(1);
   const [products, setProducts] = useState<ConfiguredProduct[]>(() =>
@@ -95,104 +101,70 @@ export default function App() {
   const [lastReference, setLastReference] = useState('');
   const [projectLoaded, setProjectLoaded] = useState(false);
 
-  // --- MESSAGERIE IMMUABLE & MODALE RESET ---
   const [messages, setMessages] = useState<SchoolMessage[]>([]);
   const [messagingOpen, setMessagingOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
   const saveTimerRef = useRef<number | null>(null);
 
-  const isAdmin = Boolean(
-    user?.email && user.emailVerified && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
-
-  // 1. Suivi Firebase Auth
   useEffect(() => {
+    void ensureAnonymousSession().catch(() => {
+      // Ignore si hors ligne
+    });
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
-      setAuthLoading(false);
-      if (!firebaseUser) {
-        setActiveSchool(null);
-        setMatchingSchools([]);
-        setAllSchoolsAdmin([]);
-        setShowAdminConfig(false);
-        setAdminSessionToken(null);
-      }
     });
     return () => unsub();
   }, []);
 
-  // 2. Chargement des écoles autorisées selon l'utilisateur connecté
   useEffect(() => {
-    if (!user || !user.email || !user.emailVerified) return;
+    if (!user) return;
+    const unsub = subscribeToStudioSettings(setStudioSettings);
+    return () => unsub();
+  }, [user]);
 
-    if (isAdmin) {
-      void ensureStudioSettingsSeeded();
-      const unsubSchools = subscribeToAllSchools(setAllSchoolsAdmin);
-      const unsubStudio = subscribeToStudioSettings(setStudioSettings);
-      const unsubPrivate = subscribeToPrivateSettings(setPrivateSettings);
-      return () => {
-        unsubSchools();
-        unsubStudio();
-        unsubPrivate();
-      };
-    }
-
-    let active = true;
-    findAuthorizedSchoolsForEmail(user.email)
-      .then((found) => {
-        if (active) {
-          setMatchingSchools(found);
-        }
-      })
-      .catch(() => {
-        if (active) setMatchingSchools([]);
-      });
-
+  useEffect(() => {
+    if (!user || !isAdmin) return;
+    void ensureStudioSettingsSeeded();
+    const unsubSchools = subscribeToAllSchools(setAllSchoolsAdmin);
+    const unsubPrivate = subscribeToPrivateSettings(setPrivateSettings);
     return () => {
-      active = false;
+      unsubSchools();
+      unsubPrivate();
     };
   }, [user, isAdmin]);
 
-  // 2b. Synchronise silencieusement l'email de réception PDF vers le serveur dès le déverrouillage
-  useEffect(() => {
-    if (!adminSessionToken || !privateSettings.notificationEmail) return;
-    void fetch('/api/admin/notification-email', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminSessionToken}`,
-      },
-      body: JSON.stringify({ email: privateSettings.notificationEmail }),
-    }).catch(() => {
-      // Non bloquant
-    });
-  }, [adminSessionToken, privateSettings.notificationEmail]);
+  const seasons = studioSettings.seasons ?? DEFAULT_SEASONS;
+  const summerClosure = studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE;
+  const activeSeason = useMemo(
+    () => getActiveSeason(selectedDates, seasons, summerClosure),
+    [selectedDates, seasons, summerClosure]
+  );
 
-  // 3. Abonnement aux paramètres studio pour une école autorisée connectée
   useEffect(() => {
-    if (!user || isAdmin || matchingSchools.length === 0) return;
-    const unsub = subscribeToStudioSettings(setStudioSettings);
-    return () => unsub();
-  }, [user, isAdmin, matchingSchools.length]);
-
-  // 4. Synchronise la liste produits locale si le photographe met à jour le catalogue
-  useEffect(() => {
+    const multiplier = activeSeason?.multiplier ?? 1;
     setProducts((prev) => {
       const byId = new Map(prev.map((item) => [item.id, item]));
       return studioSettings.products.map((base) => {
+        const seasonNet = roundSeasonPrice(base.netPrice * multiplier);
+        const seasonRec = roundSeasonPrice(base.recommendedPrice * multiplier);
         const existing = byId.get(base.id);
         if (!existing) {
           return {
             ...base,
+            netPrice: seasonNet,
+            recommendedPrice: seasonRec,
             included: base.defaultIncluded,
-            schoolPrice: base.recommendedPrice,
+            schoolPrice: seasonRec,
           };
         }
+        const wasAtRecommended = Math.abs(existing.schoolPrice - existing.recommendedPrice) < 0.01;
         return {
           ...base,
+          netPrice: seasonNet,
+          recommendedPrice: seasonRec,
           included: existing.included,
-          schoolPrice: Math.max(base.netPrice, existing.schoolPrice),
+          schoolPrice: wasAtRecommended ? seasonRec : Math.max(seasonNet, existing.schoolPrice),
         };
       });
     });
@@ -211,9 +183,8 @@ export default function App() {
     ) {
       setSelectedBackdropId(enabledBackdrops[0].id);
     }
-  }, [studioSettings, selectedPackagingId, selectedBackdropId]);
+  }, [studioSettings, activeSeason, selectedPackagingId, selectedBackdropId]);
 
-  // 5. Chargement du projet & messagerie de l'école active
   useEffect(() => {
     if (!activeSchool) {
       setProjectLoaded(false);
@@ -228,7 +199,8 @@ export default function App() {
       .then((saved) => {
         if (!mounted) return;
         if (saved) {
-          setSelectedDates(Array.isArray(saved.selectedDates) ? saved.selectedDates : []);
+          const loadedDates = Array.isArray(saved.selectedDates) ? saved.selectedDates : [];
+          setSelectedDates(loadedDates);
           if (saved.selectedBackdropId) setSelectedBackdropId(saved.selectedBackdropId);
           if (saved.selectedPackagingId) setSelectedPackagingId(saved.selectedPackagingId);
           setShootConditions({
@@ -239,23 +211,31 @@ export default function App() {
           setProjectStatus(saved.status === 'validated' ? 'validated' : 'draft');
           setLastReference(saved.lastReference || '');
 
+          const loadedSeason = getActiveSeason(loadedDates, seasons, summerClosure);
+          const mult = loadedSeason?.multiplier ?? 1;
           const selectionMap = new Map(
             (saved.catalogSelections ?? []).map((entry) => [entry.id, entry])
           );
           setProducts(
             studioSettings.products.map((base) => {
+              const sNet = roundSeasonPrice(base.netPrice * mult);
+              const sRec = roundSeasonPrice(base.recommendedPrice * mult);
               const savedEntry = selectionMap.get(base.id);
               if (!savedEntry) {
                 return {
                   ...base,
+                  netPrice: sNet,
+                  recommendedPrice: sRec,
                   included: base.defaultIncluded,
-                  schoolPrice: base.recommendedPrice,
+                  schoolPrice: sRec,
                 };
               }
               return {
                 ...base,
+                netPrice: sNet,
+                recommendedPrice: sRec,
                 included: savedEntry.included,
-                schoolPrice: Math.max(base.netPrice, savedEntry.schoolPrice),
+                schoolPrice: Math.max(sNet, savedEntry.schoolPrice),
               };
             })
           );
@@ -264,13 +244,6 @@ export default function App() {
           setShootConditions(DEFAULT_SHOOT_CONDITIONS);
           setProjectStatus('draft');
           setLastReference('');
-          setProducts(
-            studioSettings.products.map((base) => ({
-              ...base,
-              included: base.defaultIncluded,
-              schoolPrice: base.recommendedPrice,
-            }))
-          );
         }
         setCurrentStep(1);
         setMaxVisitedStep(1);
@@ -293,13 +266,9 @@ export default function App() {
     };
   }, [activeSchool?.id]);
 
-  // 6. Auto-sauvegarde debounced du brouillon de l'école dans Firestore
   useEffect(() => {
     if (!activeSchool || !projectLoaded || showAdminConfig) return;
-
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-    }
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = window.setTimeout(() => {
       void saveSchoolProject({
@@ -311,9 +280,7 @@ export default function App() {
         products,
         status: projectStatus,
         lastReference,
-      }).catch(() => {
-        // Auto-save silencieux
-      });
+      }).catch(() => {});
     }, 900);
 
     return () => {
@@ -332,27 +299,26 @@ export default function App() {
     lastReference,
   ]);
 
-  // --- HANDLERS AUTH & ACCÈS ---
-  const handleGoogleSignIn = async () => {
-    setAccessError('');
-    await signInWithPopup(auth, googleProvider);
-  };
+  const apePermissions: ApePermissions =
+    activeAccessRole === 'ape'
+      ? { ...DEFAULT_APE_PERMISSIONS, ...(activeSchool?.apePermissions || {}) }
+      : {
+          canViewDates: true,
+          canEditDates: true,
+          canViewPrices: true,
+          canEditPrices: true,
+          canViewMessages: true,
+          canSendMessages: true,
+          canValidateProject: true,
+        };
 
-  const handleSignOut = async () => {
-    await signOut(auth);
-  };
-
-  const handleVerifySchoolCode = (code: string) => {
-    const normalized = code.trim().toUpperCase();
-    const matched = matchingSchools.find(
-      (s) => s.active && s.accessCode.trim().toUpperCase() === normalized
-    );
-    if (!matched) {
-      setAccessError("Code d'accès établissement incorrect. Vérifiez le code remis par le photographe.");
-      return;
-    }
-    setAccessError('');
-    setActiveSchool(matched);
+  const handleLogout = async () => {
+    await clearSessionsOnLogout();
+    setActiveSchool(null);
+    setIsAdmin(false);
+    setShowAdminConfig(false);
+    setAdminSessionToken(null);
+    setActiveAccessRole('school');
   };
 
   const handleOpenConfigGear = () => {
@@ -363,7 +329,6 @@ export default function App() {
     setAdminGateOpen(true);
   };
 
-  // --- HANDLERS PARCOURS ---
   const goToStep = (step: StepNumber) => {
     setCurrentStep(step);
     setMaxVisitedStep((prev) => (step > prev ? step : prev));
@@ -405,7 +370,9 @@ export default function App() {
     setMaxVisitedStep(1);
     setSelectedDates([]);
     setShootConditions(DEFAULT_SHOOT_CONDITIONS);
-    setSelectedPackagingId(studioSettings.packagingOptions[0]?.id ?? '');
+    setSelectedPackagingId(
+      studioSettings.packagingOptions[1]?.id ?? studioSettings.packagingOptions[0]?.id ?? ''
+    );
     const firstEnabledBackdrop = studioSettings.backdrops.find((b) => b.enabled !== false);
     setSelectedBackdropId(firstEnabledBackdrop?.id ?? '');
     setProducts(
@@ -455,39 +422,37 @@ export default function App() {
   };
 
   const stepValidation = useMemo(() => {
-    if (currentStep === 1) {
-      const hasActive = products.some((p) => p.included);
-      if (!hasActive) {
+    if (currentStep === 1 && apePermissions.canEditPrices) {
+      if (!products.some((p) => p.included)) {
         return {
           canProceed: false,
           hint: 'Activez au moins un produit dans le catalogue pour continuer.',
         };
       }
     }
-    if (currentStep === 3) {
-      if (selectedDates.length === 0) {
-        return {
-          canProceed: false,
-          hint: 'Sélectionnez au moins un jour libre (vert) dans le calendrier pour poursuivre.',
-        };
-      }
+    if (currentStep === 3 && apePermissions.canEditDates && selectedDates.length === 0) {
+      return {
+        canProceed: false,
+        hint: 'Sélectionnez au moins un jour libre (vert) dans le calendrier pour poursuivre.',
+      };
     }
     return { canProceed: true, hint: '' };
-  }, [currentStep, products, selectedDates]);
+  }, [currentStep, products, selectedDates, apePermissions.canEditPrices, apePermissions.canEditDates]);
 
-  const senderRole: 'school' | 'photographer' = isAdmin ? 'photographer' : 'school';
+  const senderRole: 'school' | 'photographer' | 'ape' = isAdmin
+    ? 'photographer'
+    : activeAccessRole === 'ape'
+    ? 'ape'
+    : 'school';
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#475569] pb-24 lg:pb-16">
-      {/* BARRE SUPÉRIEURE — 3 ZONES ÉPURÉES + ROUE CRANTÉE CONFIGURATION */}
       <header className="border-b border-slate-200 bg-white no-print">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 py-4">
-          {/* Zone 1 : Marque seule */}
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 py-4">
           <span className="font-[var(--font-display)] text-lg font-bold tracking-tight text-[#1E3A8A] whitespace-nowrap shrink-0">
             {studioSettings.brandName}
           </span>
 
-          {/* Zone 2 : Navigation des 4 étapes (uniquement quand une école autorisée est active) */}
           <nav
             aria-label="Étapes du configurateur"
             className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
@@ -517,11 +482,10 @@ export default function App() {
               : null}
           </nav>
 
-          {/* Zone 3 : Installation PWA + Messagerie / Déconnexion + Roue crantée Configuration */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
 
-            {activeSchool && !showAdminConfig && (
+            {activeSchool && !showAdminConfig && apePermissions.canViewMessages && (
               <button
                 type="button"
                 onClick={() => setMessagingOpen(true)}
@@ -533,13 +497,13 @@ export default function App() {
               </button>
             )}
 
-            {user && (
+            {(activeSchool || isAdmin) && (
               <button
                 type="button"
-                onClick={handleSignOut}
+                onClick={handleLogout}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-                title="Se déconnecter"
-                aria-label="Se déconnecter"
+                title="Quitter la session"
+                aria-label="Quitter la session"
               >
                 <LogOut className="h-4 w-4" />
               </button>
@@ -562,7 +526,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* VUE 1 : MENU CONFIGURATION PHOTOGRAPHE (VERROUILLÉ PAR CODE) */}
       {showAdminConfig && isAdmin ? (
         <ConfigurationPanel
           studioSettings={studioSettings}
@@ -572,43 +535,40 @@ export default function App() {
           onClose={() => setShowAdminConfig(false)}
           onPreviewSchool={(school) => {
             setActiveSchool(school);
+            setActiveAccessRole('photographer');
             setShowAdminConfig(false);
           }}
         />
       ) : !activeSchool ? (
-        /* VUE 2 : PORTAIL D'ACCÈS RÉSERVÉ AUX ÉCOLES AUTORISÉES */
         <SchoolAccessGate
           brandName={studioSettings.brandName}
           studioSubtitle={studioSettings.studioSubtitle}
-          user={user}
-          authLoading={authLoading}
           isAdmin={isAdmin}
-          matchingSchools={matchingSchools}
           allSchoolsForAdmin={allSchoolsAdmin}
-          accessError={accessError}
-          onGoogleSignIn={handleGoogleSignIn}
-          onSignOut={handleSignOut}
-          onVerifySchoolCode={handleVerifySchoolCode}
-          onAdminSelectPreviewSchool={(school) => setActiveSchool(school)}
+          accessError=""
+          onLoginSuccess={(school, role) => {
+            setActiveSchool(school);
+            setActiveAccessRole(role);
+          }}
+          onAdminSelectPreviewSchool={(school) => {
+            setActiveSchool(school);
+            setActiveAccessRole('photographer');
+          }}
           onOpenAdminConfig={handleOpenConfigGear}
         />
       ) : (
-        /* VUE 3 : PARCOURS CONFIGURATEUR EN 4 ÉTAPES (NOUVEL ORDRE) */
         <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
             <div>
               <p className="text-xs font-medium text-slate-500">
                 {activeSchool.schoolName}
                 {activeSchool.city ? ` · ${activeSchool.city}` : ''}
+                {activeAccessRole === 'ape' ? ' · Espace APE' : ''}
                 {isAdmin ? ' · Aperçu photographe' : ''}
               </p>
               <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#1E3A8A]">
                 Configurateur de Projet Photo Scolaire
               </h1>
-              <p className="mt-1 text-sm text-slate-600">
-                Composez votre catalogue et vos tarifs, choisissez le conditionnement, puis fixez
-                vos conditions de prise de vue et votre date.
-              </p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -616,18 +576,20 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveSchool(null)}
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Changer d’école
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setResetModalOpen(true)}
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap"
-              >
-                Réinitialiser
-              </button>
+              {activeAccessRole !== 'ape' && (
+                <button
+                  type="button"
+                  onClick={() => setResetModalOpen(true)}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Réinitialiser
+                </button>
+              )}
             </div>
           </div>
 
@@ -639,7 +601,6 @@ export default function App() {
 
           <div className="flex flex-col lg:flex-row items-start gap-6">
             <div className="w-full flex-1 min-w-0">
-              {/* ÉTAPE 1 : CATALOGUE & TARIFS */}
               {currentStep === 1 && (
                 <Step3Catalog
                   products={products}
@@ -648,10 +609,11 @@ export default function App() {
                   onResetRecommended={handleResetRecommended}
                   onSelectAll={handleSelectAllProducts}
                   selectedPackaging={selectedPackaging}
+                  activeSeason={activeSeason}
+                  readOnly={!apePermissions.canEditPrices}
                 />
               )}
 
-              {/* ÉTAPE 2 : CONDITIONNEMENT */}
               {currentStep === 2 && (
                 <Step2Packaging
                   packagingOptions={studioSettings.packagingOptions}
@@ -661,7 +623,6 @@ export default function App() {
                 />
               )}
 
-              {/* ÉTAPE 3 : CONDITIONS DE PRISE DE VUE & DATE */}
               {currentStep === 3 && (
                 <Step3ShootConditions
                   availableBackdrops={studioSettings.backdrops}
@@ -672,10 +633,12 @@ export default function App() {
                   onSelectBackdrop={setSelectedBackdropId}
                   shootConditions={shootConditions}
                   onChangeShootConditions={setShootConditions}
+                  seasons={seasons}
+                  summerClosure={summerClosure}
+                  readOnlyDates={!apePermissions.canEditDates}
                 />
               )}
 
-              {/* ÉTAPE 4 : RÉCAPITULATIF & VALIDATION */}
               {currentStep === 4 && (
                 <Step4Summary
                   brandName={studioSettings.brandName}
@@ -695,6 +658,10 @@ export default function App() {
                     setProjectStatus('validated');
                     setLastReference(ref);
                   }}
+                  activeSeason={activeSeason}
+                  canViewPrices={apePermissions.canViewPrices}
+                  canValidate={apePermissions.canValidateProject}
+                  canViewMessages={apePermissions.canViewMessages}
                 />
               )}
             </div>
@@ -715,27 +682,25 @@ export default function App() {
               }
               onDownloadPdf={() => handleDownloadPdf()}
               onOpenMessaging={() => setMessagingOpen(true)}
+              canViewPrices={apePermissions.canViewPrices}
+              canViewMessages={apePermissions.canViewMessages}
             />
           </div>
         </main>
       )}
 
-      {/* MODALE CODE CONFIGURATION (ROUE CRANTÉE) */}
       <AdminConfigGateModal
         isOpen={adminGateOpen}
         onClose={() => setAdminGateOpen(false)}
-        user={user}
-        isAdmin={isAdmin}
-        onGoogleSignIn={handleGoogleSignIn}
         onUnlocked={(token) => {
+          setIsAdmin(true);
           setAdminSessionToken(token);
           setAdminGateOpen(false);
           setShowAdminConfig(true);
         }}
       />
 
-      {/* TIROIR MESSAGERIE IMMUABLE */}
-      {activeSchool && (
+      {activeSchool && apePermissions.canViewMessages && (
         <MessagingDrawer
           isOpen={messagingOpen}
           onClose={() => setMessagingOpen(false)}
@@ -745,8 +710,11 @@ export default function App() {
           senderName={
             senderRole === 'photographer'
               ? studioSettings.brandName
+              : senderRole === 'ape'
+              ? `APE · ${activeSchool.schoolName}`
               : activeSchool.contactName || activeSchool.schoolName
           }
+          canSend={apePermissions.canSendMessages}
         />
       )}
 
