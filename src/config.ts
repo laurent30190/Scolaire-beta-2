@@ -1,19 +1,14 @@
 import type {
+  ApePermissions,
   CatalogCategory,
   PackagingOption,
   PhotographerPrivateSettings,
   ProductConfigItem,
+  SeasonConfig,
   StudioBackdrop,
   StudioCatalogSettings,
+  SummerClosureConfig,
 } from './types';
-
-/**
- * ============================================================================
- * VALEURS PAR DÉFAUT — CONFIGURATEUR DE PROJET PHOTO SCOLAIRE
- * ============================================================================
- * Ces valeurs initialisent votre espace Configuration au premier lancement.
- * Vous pouvez ensuite tout modifier en direct depuis le menu Configuration (⚙️).
- */
 
 export const PHOTOGRAPHER_CONFIG = {
   brandName: 'Atelier Lumière',
@@ -28,6 +23,52 @@ export const PHOTOGRAPHER_CONFIG = {
     apiKey: '',
     icalProxyEndpoint: '',
   },
+};
+
+export const DEFAULT_SEASONS: SeasonConfig[] = [
+  {
+    id: 'automne',
+    label: 'Automne',
+    priceTierLabel: 'Tarif haute saison',
+    description: 'De la rentrée scolaire aux vacances d’hiver',
+    startMonthDay: '09-01',
+    endMonthDay: '12-20',
+    multiplier: 1.15,
+  },
+  {
+    id: 'hiver',
+    label: 'Hiver',
+    priceTierLabel: 'Tarif basse saison',
+    description: 'De la fin des vacances d’hiver à fin mars',
+    startMonthDay: '01-05',
+    endMonthDay: '03-31',
+    multiplier: 0.9,
+  },
+  {
+    id: 'printemps',
+    label: 'Printemps',
+    priceTierLabel: 'Tarif moyenne saison',
+    description: 'De début avril à fin mai',
+    startMonthDay: '04-01',
+    endMonthDay: '05-31',
+    multiplier: 1.0,
+  },
+];
+
+export const DEFAULT_SUMMER_CLOSURE: SummerClosureConfig = {
+  label: 'Pas de photo de classe de début juin à la rentrée',
+  startMonthDay: '06-01',
+  endMonthDay: '08-31',
+};
+
+export const DEFAULT_APE_PERMISSIONS: ApePermissions = {
+  canViewDates: true,
+  canEditDates: false,
+  canViewPrices: true,
+  canEditPrices: true,
+  canViewMessages: true,
+  canSendMessages: true,
+  canValidateProject: false,
 };
 
 export const STUDIO_BACKDROPS: StudioBackdrop[] = [
@@ -87,47 +128,50 @@ export const PACKAGING_OPTIONS: PackagingOption[] = [
   {
     id: 'pochette-classique',
     name: 'Pochette Classique',
-    highlight: 'Présentation haut de gamme',
-    unitCost: 1.2,
+    highlight: 'Présentation haut de gamme · +0,35 €',
+    unitCost: 0.35,
     description:
       'Cartonnage imprimé traditionnel accompagné d’un sac plastique individuel pour une remise soignée aux familles.',
-    impactLabel: 'Coût déduit de la marge école : 1,20 € par commande',
+    impactLabel: 'Supplément conditionnement : +0,35 € déduit de la marge par commande',
   },
   {
     id: 'pochette-eco-simple',
     name: 'Pochette Éco simple',
-    highlight: 'Compromis budget et présentation',
-    unitCost: 0.85,
+    highlight: 'Comprise dans les tarifs · 0,00 €',
+    unitCost: 0.0,
     description:
-      'Pochette allégée avec sac plastique individuel. Un équilibre apprécié entre tenue et maîtrise du coût.',
-    impactLabel: 'Coût déduit de la marge école : 0,85 € par commande',
+      'Pochette allégée avec sac plastique individuel. Ce conditionnement est déjà inclus dans le prix des produits.',
+    impactLabel: 'Conditionnement inclus (0,00 € ajouté)',
+    isEco: true,
   },
   {
     id: 'carton-simple-imprime',
     name: 'Carton simple imprimé (visuel au choix)',
-    highlight: 'Protection renforcée cartable',
-    unitCost: 0.65,
+    highlight: 'Protection cartable · Moins cher',
+    unitCost: -0.2,
     description:
       'Carton rigide imprimé évitant aux tirages de se plier dans le cartable, livré dans un sac plastique protecteur.',
-    impactLabel: 'Coût déduit de la marge école : 0,65 € par commande',
+    impactLabel: 'Moins cher : +0,20 € d’économie ajoutée à la marge par commande',
+    isEco: true,
   },
   {
     id: 'pochette-cristal',
     name: 'Pochette Cristal',
-    highlight: 'Protection efficace et économique',
-    unitCost: 0.45,
+    highlight: 'Économique · Moins cher',
+    unitCost: -0.4,
     description:
       'Pochette transparente accompagnée d’un simple carton rigide non imprimé pour maintenir les photos bien droites.',
-    impactLabel: 'Coût déduit de la marge école : 0,45 € par commande',
+    impactLabel: 'Moins cher : +0,40 € d’économie ajoutée à la marge par commande',
+    isEco: true,
   },
   {
     id: 'modele-ecologique',
     name: 'Modèle Écologique',
     highlight: 'Zéro plastique · Marge maximale',
-    unitCost: 0.0,
+    unitCost: -0.85,
     description:
       'Sans pochette ni sac plastique : les tirages sont soigneusement classés par élève et regroupés par classe.',
-    impactLabel: 'Aucun frais de conditionnement (0,00 €) — marge intégralement préservée',
+    impactLabel: 'Moins cher : +0,85 € d’économie ajoutée à la marge par commande',
     isEco: true,
   },
 ];
@@ -220,7 +264,7 @@ export const INITIAL_PRODUCTS: ProductConfigItem[] = [
     description: 'Grand format portrait ou fratrie',
     recommendedPrice: 7.0,
     netPrice: computeDefaultNet(7.0),
-    defaultIncluded: true,
+    defaultIncluded: false,
   },
   {
     id: 'tirage-20x30',
@@ -314,10 +358,16 @@ export const DEFAULT_STUDIO_SETTINGS: StudioCatalogSettings = {
   packagingOptions: PACKAGING_OPTIONS,
   backdrops: STUDIO_BACKDROPS,
   bookedDates: [],
+  seasons: DEFAULT_SEASONS,
+  summerClosure: DEFAULT_SUMMER_CLOSURE,
 };
 
 export const DEFAULT_PRIVATE_SETTINGS: PhotographerPrivateSettings = {
   notificationEmail: PHOTOGRAPHER_CONFIG.contactEmail,
   googleCalendarId: '',
   googleCalendarUseDemo: true,
+  adminCode: 'Lauser-2030',
+  emailjsServiceId: '',
+  emailjsTemplateId: '',
+  emailjsPublicKey: '',
 };
