@@ -1,382 +1,113 @@
-rules_version = '2';
+import { useState } from 'react';
+import type { User } from 'firebase/auth';
+import { Lock, X } from 'lucide-react';
+import { unlockPhotographerWithCode } from '../services/firestoreService';
 
-service cloud.firestore {
-  match /databases/{database}/documents {
+interface AdminConfigGateModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  user?: User | null;
+  isAdmin?: boolean;
+  onGoogleSignIn?: () => Promise<void>;
+  onUnlocked: (token: string) => void;
+}
 
-    // Global default-deny safety net
-    match /{document=**} {
-      allow read, write: if false;
+export default function AdminConfigGateModal({
+  isOpen,
+  onClose,
+  onUnlocked,
+}: AdminConfigGateModalProps) {
+  const [codeInput, setCodeInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+
+    try {
+      const token = await unlockPhotographerWithCode(codeInput.trim());
+      setCodeInput('');
+      onUnlocked(token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Code incorrect.');
+    } finally {
+      setSubmitting(false);
     }
+  };
 
-    // =========================================================================
-    // GLOBAL HARDENED PRIMITIVES
-    // =========================================================================
-    function isSignedIn() {
-      return request.auth != null;
-    }
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admin-gate-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-[#1E3A8A]">
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="admin-gate-title" className="text-base font-bold text-[#1E3A8A]">
+                Espace Photographe
+              </h2>
+              <p className="text-xs text-slate-500">Entrez votre code secret (sans compte Google)</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Fermer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-    function isVerifiedUser() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email_verified == true;
-    }
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div>
+            <label
+              htmlFor="admin-config-code"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
+            >
+              Code photographe
+            </label>
+            <input
+              id="admin-config-code"
+              type="password"
+              required
+              autoFocus
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder="Saisissez votre code (ex : Lauser-2030)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+            />
+          </div>
 
-    function userEmailLower() {
-      return request.auth.token.email.lower();
-    }
+          {error && (
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {error}
+            </p>
+          )}
 
-    function emailToKey(email) {
-      return email.lower()
-        .replace('@', '__at__')
-        .replace('\\.', '__dot__')
-        .replace('\\+', '__plus__')
-        .replace('[^a-z0-9_\\-]', '_');
-    }
-
-    function isAdmin() {
-      return isVerifiedUser() && userEmailLower() == 'lsphotopro30@gmail.com';
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
-    function isAuthorizedSchoolUser() {
-      let key = emailToKey(userEmailLower());
-      return isVerifiedUser()
-        && exists(/databases/$(database)/documents/authorizedEmails/$(key))
-        && get(/databases/$(database)/documents/authorizedEmails/$(key)).data.active == true
-        && get(/databases/$(database)/documents/authorizedEmails/$(key)).data.authorizedEmail == userEmailLower();
-    }
-
-    function isActiveMemberOfSchool(schoolId) {
-      return isVerifiedUser()
-        && exists(/databases/$(database)/documents/schools/$(schoolId))
-        && get(/databases/$(database)/documents/schools/$(schoolId)).data.active == true
-        && get(/databases/$(database)/documents/schools/$(schoolId)).data.authorizedEmail == userEmailLower();
-    }
-
-    // =========================================================================
-    // VALIDATION BLUEPRINTS (Anti-Update-Gap)
-    // =========================================================================
-    function isValidStudioSettings(data) {
-      return data.keys().hasAll([
-          'brandName', 'studioSubtitle', 'contactPhone', 'defaultNetRatio',
-          'products', 'packagingOptions', 'backdrops', 'bookedDates', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'brandName', 'studioSubtitle', 'contactPhone', 'defaultNetRatio',
-          'products', 'packagingOptions', 'backdrops', 'bookedDates', 'updatedAt'
-        ])
-        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 100
-        && data.studioSubtitle is string && data.studioSubtitle.size() <= 160
-        && data.contactPhone is string && data.contactPhone.size() <= 40
-        && data.defaultNetRatio is number && data.defaultNetRatio >= 0.05 && data.defaultNetRatio <= 1.0
-        && data.products is list && data.products.size() <= 100
-        && (data.products.size() == 0 || data.products[0] is map)
-        && data.packagingOptions is list && data.packagingOptions.size() <= 30
-        && (data.packagingOptions.size() == 0 || data.packagingOptions[0] is map)
-        && data.backdrops is list && data.backdrops.size() <= 30
-        && (data.backdrops.size() == 0 || data.backdrops[0] is map)
-        && data.bookedDates is list && data.bookedDates.size() <= 400
-        && (data.bookedDates.size() == 0 || data.bookedDates[0] is string)
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidPrivateSettings(data) {
-      return data.keys().hasAll([
-          'notificationEmail', 'googleCalendarId', 'googleCalendarUseDemo', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'notificationEmail', 'googleCalendarId', 'googleCalendarUseDemo', 'updatedAt'
-        ])
-        && data.notificationEmail is string && data.notificationEmail.size() <= 160
-        && data.googleCalendarId is string && data.googleCalendarId.size() <= 200
-        && data.googleCalendarUseDemo is bool
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidSchool(data) {
-      return data.keys().hasAll([
-          'schoolName', 'city', 'contactName', 'authorizedEmail', 'phone',
-          'classCount', 'studentCount', 'accessCode', 'active', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'schoolName', 'city', 'contactName', 'authorizedEmail', 'phone',
-          'classCount', 'studentCount', 'accessCode', 'active', 'createdAt', 'updatedAt'
-        ])
-        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 150
-        && data.city is string && data.city.size() <= 100
-        && data.contactName is string && data.contactName.size() <= 120
-        && data.authorizedEmail is string && data.authorizedEmail.size() >= 3 && data.authorizedEmail.size() <= 160
-        && data.phone is string && data.phone.size() <= 40
-        && data.classCount is string && data.classCount.size() <= 20
-        && data.studentCount is string && data.studentCount.size() <= 20
-        && data.accessCode is string && data.accessCode.size() >= 3 && data.accessCode.size() <= 40
-        && data.active is bool
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidEmailLink(data) {
-      return data.keys().hasAll(['schoolId', 'authorizedEmail', 'active', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'authorizedEmail', 'active', 'updatedAt'])
-        && isValidId(data.schoolId)
-        && data.authorizedEmail is string && data.authorizedEmail.size() >= 3 && data.authorizedEmail.size() <= 160
-        && data.active is bool
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidProject(data, schoolId) {
-      return data.keys().hasAll([
-          'schoolId', 'authorizedEmail', 'selectedDates', 'selectedBackdropId',
-          'selectedPackagingId', 'siblings', 'accessHours', 'notes',
-          'catalogSelections', 'status', 'lastReference', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'schoolId', 'authorizedEmail', 'selectedDates', 'selectedBackdropId',
-          'selectedPackagingId', 'siblings', 'accessHours', 'notes',
-          'catalogSelections', 'status', 'lastReference', 'createdAt', 'updatedAt'
-        ])
-        && data.schoolId == schoolId
-        && isValidId(data.schoolId)
-        && data.authorizedEmail is string && data.authorizedEmail.size() >= 3 && data.authorizedEmail.size() <= 160
-        && data.selectedDates is list && data.selectedDates.size() <= 30
-        && (data.selectedDates.size() == 0 || data.selectedDates[0] is string)
-        && data.selectedBackdropId is string && data.selectedBackdropId.size() <= 80
-        && data.selectedPackagingId is string && data.selectedPackagingId.size() <= 80
-        && (data.siblings == 'oui' || data.siblings == 'non')
-        && data.accessHours is string && data.accessHours.size() <= 200
-        && data.notes is string && data.notes.size() <= 2000
-        && data.catalogSelections is list && data.catalogSelections.size() <= 100
-        && (data.catalogSelections.size() == 0 || data.catalogSelections[0] is map)
-        && (data.status == 'draft' || data.status == 'validated')
-        && data.lastReference is string && data.lastReference.size() <= 40
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidMessage(data, schoolId) {
-      return data.keys().hasAll([
-          'schoolId', 'schoolAuthorizedEmail', 'senderRole', 'senderName',
-          'senderEmail', 'authorUid', 'body', 'messageType', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'schoolId', 'schoolAuthorizedEmail', 'senderRole', 'senderName',
-          'senderEmail', 'authorUid', 'body', 'messageType', 'createdAt'
-        ])
-        && data.schoolId == schoolId
-        && isValidId(data.schoolId)
-        && data.schoolAuthorizedEmail is string && data.schoolAuthorizedEmail.size() >= 3 && data.schoolAuthorizedEmail.size() <= 160
-        && (data.senderRole == 'school' || data.senderRole == 'photographer')
-        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
-        && data.senderEmail is string && data.senderEmail.size() >= 3 && data.senderEmail.size() <= 160
-        && data.senderEmail == userEmailLower()
-        && data.authorUid is string && data.authorUid == request.auth.uid
-        && data.body is string && data.body.size() >= 1 && data.body.size() <= 3000
-        && (data.messageType == 'chat' || data.messageType == 'validation_summary')
-        && data.createdAt == request.time;
-    }
-
-    function isValidPdfDispatch(data) {
-      return data.keys().hasAll([
-          'reference', 'schoolId', 'schoolName', 'authorUid',
-          'selectedDates', 'backdropName', 'packagingName', 'packagingUnitCost',
-          'siblings', 'accessHours', 'notes', 'catalogSummary',
-          'emailDispatched', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'reference', 'schoolId', 'schoolName', 'authorUid',
-          'selectedDates', 'backdropName', 'packagingName', 'packagingUnitCost',
-          'siblings', 'accessHours', 'notes', 'catalogSummary',
-          'emailDispatched', 'createdAt'
-        ])
-        && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 40
-        && isValidId(data.schoolId)
-        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 150
-        && data.authorUid is string && data.authorUid == request.auth.uid
-        && data.selectedDates is list && data.selectedDates.size() <= 30
-        && (data.selectedDates.size() == 0 || data.selectedDates[0] is string)
-        && data.backdropName is string && data.backdropName.size() <= 120
-        && data.packagingName is string && data.packagingName.size() <= 120
-        && data.packagingUnitCost is number && data.packagingUnitCost >= 0 && data.packagingUnitCost <= 50
-        && (data.siblings == 'oui' || data.siblings == 'non')
-        && data.accessHours is string && data.accessHours.size() <= 200
-        && data.notes is string && data.notes.size() <= 2000
-        && data.catalogSummary is list && data.catalogSummary.size() <= 100
-        && (data.catalogSummary.size() == 0 || data.catalogSummary[0] is map)
-        && data.emailDispatched is bool
-        && data.createdAt == request.time;
-    }
-
-    // =========================================================================
-    // COLLECTIONS
-    // =========================================================================
-
-    // 1. Studio settings (split authorized vs private)
-    match /settings/studio {
-      allow get: if isAdmin() || isAuthorizedSchoolUser();
-      allow create: if isAdmin()
-        && isValidStudioSettings(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && isValidStudioSettings(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'brandName', 'studioSubtitle', 'contactPhone', 'defaultNetRatio',
-          'products', 'packagingOptions', 'backdrops', 'bookedDates', 'updatedAt'
-        ]);
-      allow delete: if false;
-    }
-
-    match /settings/private {
-      allow get: if isAdmin();
-      allow create: if isAdmin()
-        && isValidPrivateSettings(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && isValidPrivateSettings(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'notificationEmail', 'googleCalendarId', 'googleCalendarUseDemo', 'updatedAt'
-        ]);
-      allow delete: if false;
-    }
-
-    // 2. Authorized schools (managed by photographer admin only)
-    match /schools/{schoolId} {
-      allow get: if isValidId(schoolId) && (
-        isAdmin() || (
-          isVerifiedUser()
-          && existing().active == true
-          && existing().authorizedEmail == userEmailLower()
-        )
-      );
-      allow list: if isAdmin() || (
-        isVerifiedUser()
-        && resource.data.active == true
-        && resource.data.authorizedEmail == userEmailLower()
-      );
-      allow create: if isAdmin()
-        && isValidId(schoolId)
-        && isValidSchool(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && isValidId(schoolId)
-        && isValidSchool(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'schoolName', 'city', 'contactName', 'authorizedEmail', 'phone',
-          'classCount', 'studentCount', 'accessCode', 'active', 'updatedAt'
-        ]);
-      allow delete: if isAdmin() && isValidId(schoolId);
-
-      // 2b. Immutable messaging subcollection (NO UPDATE, NO DELETE EVER)
-      match /messages/{messageId} {
-        allow get: if isValidId(schoolId) && isValidId(messageId) && (
-          isAdmin() || isActiveMemberOfSchool(schoolId)
-        );
-        // Zero get()/exists() calls in allow list (Cost-Optimization Clause)
-        allow list: if isAdmin() || (
-          isVerifiedUser()
-          && resource.data.schoolId == schoolId
-          && resource.data.schoolAuthorizedEmail == userEmailLower()
-        );
-        allow create: if isValidId(schoolId)
-          && isValidId(messageId)
-          && isValidMessage(incoming(), schoolId)
-          && exists(/databases/$(database)/documents/schools/$(schoolId))
-          && incoming().schoolAuthorizedEmail == get(/databases/$(database)/documents/schools/$(schoolId)).data.authorizedEmail
-          && (
-            (isAdmin() && incoming().senderRole == 'photographer')
-            || (isActiveMemberOfSchool(schoolId) && incoming().senderRole == 'school')
-          );
-        allow update: if false;
-        allow delete: if false;
-      }
-    }
-
-    // 3. Fast O(1) authorization index by normalized email key
-    match /authorizedEmails/{emailKey} {
-      allow get: if isValidId(emailKey) && (
-        isAdmin() || (isVerifiedUser() && emailKey == emailToKey(userEmailLower()))
-      );
-      allow list: if isAdmin();
-      allow create: if isAdmin()
-        && isValidId(emailKey)
-        && isValidEmailLink(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && isValidId(emailKey)
-        && isValidEmailLink(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'schoolId', 'authorizedEmail', 'active', 'updatedAt'
-        ]);
-      allow delete: if isAdmin() && isValidId(emailKey);
-    }
-
-    // 4. School project configurations (1 per authorized school)
-    match /projects/{schoolId} {
-      allow get: if isValidId(schoolId) && (
-        isAdmin() || isActiveMemberOfSchool(schoolId)
-      );
-      allow list: if isAdmin() || (
-        isVerifiedUser()
-        && resource.data.authorizedEmail == userEmailLower()
-      );
-      allow create: if isValidId(schoolId)
-        && isValidProject(incoming(), schoolId)
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/schools/$(schoolId))
-        && (
-          isAdmin()
-          || (
-            isActiveMemberOfSchool(schoolId)
-            && incoming().authorizedEmail == userEmailLower()
-          )
-        );
-      allow update: if isValidId(schoolId)
-        && isValidProject(incoming(), schoolId)
-        && incoming().schoolId == existing().schoolId
-        && incoming().authorizedEmail == existing().authorizedEmail
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || (
-            isActiveMemberOfSchool(schoolId)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'selectedDates', 'selectedBackdropId', 'selectedPackagingId',
-              'siblings', 'accessHours', 'notes', 'catalogSelections',
-              'status', 'lastReference', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isAdmin() && isValidId(schoolId);
-    }
-
-    // 5. Invisible PDF dispatches (create on validation, read ONLY by admin, immutable)
-    match /pdfDispatches/{dispatchId} {
-      allow get: if isValidId(dispatchId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(dispatchId)
-        && isValidPdfDispatch(incoming())
-        && exists(/databases/$(database)/documents/schools/$(incoming().schoolId))
-        && (isAdmin() || isActiveMemberOfSchool(incoming().schoolId));
-      allow update: if false;
-      allow delete: if false;
-    }
-  }
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400"
+          >
+            {submitting ? 'Vérification…' : 'Ouvrir la configuration'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
 }
