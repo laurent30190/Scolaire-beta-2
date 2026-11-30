@@ -1,43 +1,42 @@
 import { useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Lock, LogIn, ShieldAlert, X } from 'lucide-react';
-
-// Code d'accès photographe (modifiable ici directement sur GitHub)
-const ADMIN_ACCESS_CODE = 'LS182sl';
+import { Lock, X } from 'lucide-react';
+import { unlockPhotographerWithCode } from '../services/firestoreService';
 
 interface AdminConfigGateModalProps {
   isOpen: boolean;
   onClose: () => void;
-  user: User | null;
-  isAdmin: boolean;
-  onGoogleSignIn: () => Promise<void>;
+  user?: User | null;
+  isAdmin?: boolean;
+  onGoogleSignIn?: () => Promise<void>;
   onUnlocked: (token: string) => void;
 }
 
 export default function AdminConfigGateModal({
   isOpen,
   onClose,
-  user,
-  isAdmin,
-  onGoogleSignIn,
   onUnlocked,
 }: AdminConfigGateModalProps) {
   const [codeInput, setCodeInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSubmitting(true);
 
-    if (codeInput.trim() !== ADMIN_ACCESS_CODE) {
-      setError('Code de configuration incorrect.');
-      return;
+    try {
+      const token = await unlockPhotographerWithCode(codeInput.trim());
+      setCodeInput('');
+      onUnlocked(token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Code incorrect.');
+    } finally {
+      setSubmitting(false);
     }
-
-    setCodeInput('');
-    onUnlocked('admin-unlocked');
   };
 
   return (
@@ -59,9 +58,9 @@ export default function AdminConfigGateModal({
             </span>
             <div>
               <h2 id="admin-gate-title" className="text-base font-bold text-[#1E3A8A]">
-                Configuration Photographe
+                Espace Photographe
               </h2>
-              <p className="text-xs text-slate-500">Accès protégé par code</p>
+              <p className="text-xs text-slate-500">Entrez votre code secret (sans compte Google)</p>
             </div>
           </div>
           <button
@@ -74,68 +73,40 @@ export default function AdminConfigGateModal({
           </button>
         </div>
 
-        <div className="mt-5">
-          {!user ? (
-            <div className="space-y-4">
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Connectez-vous d’abord avec votre compte photographe administrateur pour accéder à
-                la configuration.
-              </p>
-              <button
-                type="button"
-                onClick={onGoogleSignIn}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-950"
-              >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                Connexion photographe
-              </button>
-            </div>
-          ) : !isAdmin ? (
-            <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-              <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
-              <p>
-                Ce compte Google ({user.email}) n’est pas autorisé à accéder à la configuration
-                photographe.
-              </p>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="admin-config-code"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Code de configuration
-                </label>
-                <input
-                  id="admin-config-code"
-                  type="password"
-                  required
-                  minLength={4}
-                  maxLength={32}
-                  autoFocus
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
-                />
-              </div>
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div>
+            <label
+              htmlFor="admin-config-code"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
+            >
+              Code photographe
+            </label>
+            <input
+              id="admin-config-code"
+              type="password"
+              required
+              autoFocus
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder="Saisissez votre code (ex : Lauser-2030)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+            />
+          </div>
 
-              {error && (
-                <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {error}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-950"
-              >
-                Déverrouiller l’espace photographe
-              </button>
-            </form>
+          {error && (
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {error}
+            </p>
           )}
-        </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400"
+          >
+            {submitting ? 'Vérification…' : 'Ouvrir la configuration'}
+          </button>
+        </form>
       </div>
     </div>
   );
