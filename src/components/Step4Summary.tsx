@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   FileDown,
   Loader2,
+  Lock,
   MessageSquare,
   Send,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import type {
   AuthorizedSchool,
   ConfiguredProduct,
   PackagingOption,
+  SeasonConfig,
   ShootConditions,
   StepNumber,
   StudioBackdrop,
@@ -28,7 +30,7 @@ interface Step4SummaryProps {
   studioSubtitle: string;
   contactPhone: string;
   activeSchool: AuthorizedSchool;
-  senderRole: 'school' | 'photographer';
+  senderRole: 'school' | 'photographer' | 'ape';
   selectedDates: string[];
   selectedBackdrop: StudioBackdrop | undefined;
   selectedPackaging: PackagingOption | undefined;
@@ -38,6 +40,10 @@ interface Step4SummaryProps {
   onDownloadPdf: (referenceOverride?: string) => void;
   onOpenMessaging: () => void;
   onValidated: (reference: string) => void;
+  activeSeason?: SeasonConfig;
+  canViewPrices?: boolean;
+  canValidate?: boolean;
+  canViewMessages?: boolean;
 }
 
 export default function Step4Summary({
@@ -55,6 +61,10 @@ export default function Step4Summary({
   onDownloadPdf,
   onOpenMessaging,
   onValidated,
+  activeSeason,
+  canViewPrices = true,
+  canValidate = true,
+  canViewMessages = true,
 }: Step4SummaryProps) {
   const [participationRate, setParticipationRate] = useState(75);
   const [itemsPerOrder, setItemsPerOrder] = useState(1.4);
@@ -75,10 +85,11 @@ export default function Step4Summary({
       : 0;
 
   const grossProfit = estimatedOrders * itemsPerOrder * avgUnitProfit;
-  const packagingDeduction = estimatedOrders * (selectedPackaging?.unitCost ?? 0);
-  const netCooperativeProfit = Math.max(0, grossProfit - packagingDeduction);
+  const packagingImpact = estimatedOrders * (selectedPackaging?.unitCost ?? 0);
+  const netCooperativeProfit = Math.max(0, grossProfit - packagingImpact);
 
   const handleValidate = async () => {
+    if (!canValidate) return;
     if (activeProducts.length === 0) {
       setSubmitError("Veuillez activer au moins un produit à l'étape 1 avant de valider.");
       return;
@@ -92,8 +103,6 @@ export default function Step4Summary({
     setSubmitting(true);
 
     try {
-      // Enregistre la validation, trace un message immuable, et déclenche de manière INVISIBLE
-      // l'envoi du détail PDF vers l'adresse configurée par le photographe.
       const result = await validateConfigurationAndDispatchInvisibly({
         school: activeSchool,
         brandName,
@@ -134,11 +143,6 @@ export default function Step4Summary({
           <span className="font-mono font-semibold text-[#1E3A8A]">{submittedRef}</span>.
         </p>
 
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-500">
-          Vous pouvez suivre nos échanges et poser toute question complémentaire directement depuis
-          la messagerie intégrée.
-        </p>
-
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3 no-print">
           <button
             type="button"
@@ -148,14 +152,16 @@ export default function Step4Summary({
             <FileDown className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
             Télécharger le récapitulatif PDF
           </button>
-          <button
-            type="button"
-            onClick={onOpenMessaging}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 whitespace-nowrap"
-          >
-            <MessageSquare className="h-4 w-4" aria-hidden="true" />
-            Ouvrir la messagerie
-          </button>
+          {canViewMessages && (
+            <button
+              type="button"
+              onClick={onOpenMessaging}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 whitespace-nowrap"
+            >
+              <MessageSquare className="h-4 w-4" aria-hidden="true" />
+              Ouvrir la messagerie
+            </button>
+          )}
         </div>
       </section>
     );
@@ -163,7 +169,6 @@ export default function Step4Summary({
 
   return (
     <div className="space-y-6">
-      {/* En-tête réservé à l'impression A4 */}
       <div className="hidden print-only border-b-2 border-[#1E3A8A] pb-4 mb-6">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -182,17 +187,16 @@ export default function Step4Summary({
         </div>
       </div>
 
-      {/* Introduction + téléchargement PDF */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-[#1E3A8A]">
-              Récapitulatif & validation de votre offre
+              Récapitulatif &amp; validation de votre offre
             </h2>
             <p className="mt-1 text-sm text-slate-600">
               Relisez les éléments sélectionnés pour{' '}
-              <strong className="font-semibold text-slate-900">{activeSchool.schoolName}</strong>,
-              téléchargez votre exemplaire PDF si besoin, puis validez votre projet.
+              <strong className="font-semibold text-slate-900">{activeSchool.schoolName}</strong>
+              {activeSeason ? ` (${activeSeason.label} · ${activeSeason.priceTierLabel})` : ''}.
             </p>
           </div>
 
@@ -207,11 +211,10 @@ export default function Step4Summary({
         </div>
       </section>
 
-      {/* Synthèse Établissement + Conditions de prise de vue */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print-avoid-break">
         <section className="rounded-2xl border border-slate-200 bg-white p-6 print-clean-border">
           <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
-            <h3 className="text-base font-bold text-[#1E3A8A]">Établissement & conditions</h3>
+            <h3 className="text-base font-bold text-[#1E3A8A]">Établissement &amp; conditions</h3>
             <button
               type="button"
               onClick={() => onJumpToStep(3)}
@@ -323,7 +326,11 @@ export default function Step4Summary({
                   <p className="text-xs text-slate-500">{selectedPackaging.highlight}</p>
                 </div>
                 <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap shrink-0">
-                  {formatEuro(selectedPackaging.unitCost)} / cde
+                  {selectedPackaging.unitCost === 0
+                    ? 'Inclus (0,00 €)'
+                    : selectedPackaging.unitCost < 0
+                    ? `-${formatEuro(Math.abs(selectedPackaging.unitCost))} / cde`
+                    : `+${formatEuro(selectedPackaging.unitCost)} / cde`}
                 </span>
               </div>
             )}
@@ -331,7 +338,6 @@ export default function Step4Summary({
         </section>
       </div>
 
-      {/* Tableau du catalogue */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white print-clean-border">
         <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 px-6 py-4">
           <div>
@@ -339,9 +345,6 @@ export default function Step4Summary({
               Catalogue retenu ({activeProducts.length} article
               {activeProducts.length > 1 ? 's' : ''})
             </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Tarifs familles et bénéfice net conservé par l’établissement.
-            </p>
           </div>
           <button
             type="button"
@@ -357,11 +360,15 @@ export default function Step4Summary({
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                 <th className="py-3 pl-6 pr-4">Produit</th>
-                <th className="px-4 py-3 text-right whitespace-nowrap">Prix net photographe</th>
-                <th className="px-4 py-3 text-right whitespace-nowrap">Tarif familles</th>
-                <th className="py-3 pl-4 pr-6 text-right text-emerald-800 whitespace-nowrap">
-                  Bénéfice école
-                </th>
+                {canViewPrices && (
+                  <>
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Prix net photographe</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Tarif familles</th>
+                    <th className="py-3 pl-4 pr-6 text-right text-emerald-800 whitespace-nowrap">
+                      Bénéfice école
+                    </th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -382,15 +389,19 @@ export default function Step4Summary({
                         <span className="font-semibold text-slate-900">{item.name}</span>
                         <span className="block text-xs text-slate-500">{item.description}</span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-slate-500 tabular-nums whitespace-nowrap">
-                        {formatEuro(item.netPrice)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums whitespace-nowrap">
-                        {formatEuro(item.schoolPrice)}
-                      </td>
-                      <td className="py-3 pl-4 pr-6 text-right font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
-                        +{formatEuro(profit)}
-                      </td>
+                      {canViewPrices && (
+                        <>
+                          <td className="px-4 py-3 text-right font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                            {formatEuro(item.netPrice)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums whitespace-nowrap">
+                            {formatEuro(item.schoolPrice)}
+                          </td>
+                          <td className="py-3 pl-4 pr-6 text-right font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                            +{formatEuro(profit)}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 });
@@ -400,83 +411,91 @@ export default function Step4Summary({
         </div>
       </section>
 
-      {/* Projection bénéfice */}
-      <section className="rounded-2xl border border-emerald-200/90 bg-white p-6 print-avoid-break print-clean-border">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
-          <div>
-            <h3 className="text-base font-bold text-[#1E3A8A]">
-              Projection indicative de bénéfice école / APE
-            </h3>
-            <p className="mt-1 text-xs text-slate-600 tabular-nums">
-              Estimation sur {estimatedStudents} élèves, {participationRate} % de participation (
-              {estimatedOrders} commandes) et {itemsPerOrder.toFixed(1)} article moyen par famille.
-            </p>
+      {canViewPrices && (
+        <section className="rounded-2xl border border-emerald-200/90 bg-white p-6 print-avoid-break print-clean-border">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+            <div>
+              <h3 className="text-base font-bold text-[#1E3A8A]">
+                Projection indicative de bénéfice école / APE
+              </h3>
+              <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                Estimation sur {estimatedStudents} élèves, {participationRate} % de participation (
+                {estimatedOrders} commandes) et {itemsPerOrder.toFixed(1)} article moyen par famille.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 no-print">
+              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
+                <span>Participation</span>
+                <input
+                  type="range"
+                  min={30}
+                  max={95}
+                  step={5}
+                  value={participationRate}
+                  onChange={(e) => setParticipationRate(Number(e.target.value))}
+                  className="w-24 accent-[#1E3A8A]"
+                />
+                <span className="w-9 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums">
+                  {participationRate}%
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
+                <span>Articles / cde</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={2.5}
+                  step={0.1}
+                  value={itemsPerOrder}
+                  onChange={(e) => setItemsPerOrder(Number(e.target.value))}
+                  className="w-24 accent-[#1E3A8A]"
+                />
+                <span className="w-7 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums">
+                  {itemsPerOrder.toFixed(1)}
+                </span>
+              </label>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 no-print">
-            <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
-              <span>Participation</span>
-              <input
-                type="range"
-                min={30}
-                max={95}
-                step={5}
-                value={participationRate}
-                onChange={(e) => setParticipationRate(Number(e.target.value))}
-                className="w-24 accent-[#1E3A8A]"
-              />
-              <span className="w-9 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums">
-                {participationRate}%
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+            <div className="pb-4 sm:pb-0 sm:pr-6">
+              <span className="block text-xs font-medium text-slate-500">Marge brute estimée</span>
+              <span className="mt-1 block font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                {formatEuro(grossProfit)}
               </span>
-            </label>
+            </div>
 
-            <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
-              <span>Articles / cde</span>
-              <input
-                type="range"
-                min={1}
-                max={2.5}
-                step={0.1}
-                value={itemsPerOrder}
-                onChange={(e) => setItemsPerOrder(Number(e.target.value))}
-                className="w-24 accent-[#1E3A8A]"
-              />
-              <span className="w-7 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums">
-                {itemsPerOrder.toFixed(1)}
+            <div className="py-4 sm:py-0 sm:px-6">
+              <span className="block text-xs font-medium text-slate-500">
+                Conditionnement ({estimatedOrders} commandes)
               </span>
-            </label>
-          </div>
-        </div>
+              <span
+                className={`mt-1 block font-mono text-xl font-semibold tabular-nums ${
+                  packagingImpact <= 0 ? 'text-emerald-700' : 'text-slate-700'
+                }`}
+              >
+                {packagingImpact === 0
+                  ? '0,00 € (inclus)'
+                  : packagingImpact < 0
+                  ? `+${formatEuro(Math.abs(packagingImpact))} (économie)`
+                  : `-${formatEuro(packagingImpact)}`}
+              </span>
+            </div>
 
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-          <div className="pb-4 sm:pb-0 sm:pr-6">
-            <span className="block text-xs font-medium text-slate-500">Marge brute estimée</span>
-            <span className="mt-1 block font-mono text-xl font-semibold text-slate-900 tabular-nums">
-              {formatEuro(grossProfit)}
-            </span>
+            <div className="pt-4 sm:pt-0 sm:pl-6">
+              <span className="block text-xs font-semibold text-emerald-800">
+                Recette nette estimée pour l’école
+              </span>
+              <span className="mt-1 block font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                +{formatEuro(netCooperativeProfit)}
+              </span>
+            </div>
           </div>
+        </section>
+      )}
 
-          <div className="py-4 sm:py-0 sm:px-6">
-            <span className="block text-xs font-medium text-slate-500">
-              Conditionnement ({estimatedOrders} commandes)
-            </span>
-            <span className="mt-1 block font-mono text-xl font-semibold text-slate-700 tabular-nums">
-              {packagingDeduction === 0 ? '0,00 €' : `-${formatEuro(packagingDeduction)}`}
-            </span>
-          </div>
-
-          <div className="pt-4 sm:pt-0 sm:pl-6">
-            <span className="block text-xs font-semibold text-emerald-800">
-              Recette nette estimée pour l’école
-            </span>
-            <span className="mt-1 block font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-              +{formatEuro(netCooperativeProfit)}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Bouton de validation finale */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 no-print">
         {submitError && (
           <div
@@ -488,31 +507,40 @@ export default function Step4Summary({
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <p className="text-xs leading-relaxed text-slate-500 max-w-md">
-            En validant, votre projet est transmis au photographe pour confirmation définitive des
-            dates retenues.
-          </p>
+        {canValidate ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-xs leading-relaxed text-slate-500 max-w-md">
+              En validant, votre projet est transmis au photographe pour confirmation définitive des
+              dates retenues.
+            </p>
 
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleValidate}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:bg-slate-400 whitespace-nowrap"
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Validation en cours…
-              </>
-            ) : (
-              <>
-                <Send className="h-4 w-4" aria-hidden="true" />
-                Valider ma configuration
-              </>
-            )}
-          </button>
-        </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleValidate}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:bg-slate-400 whitespace-nowrap"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Validation en cours…
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  Valider ma configuration
+                </>
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2.5 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Seul le compte principal de l’établissement peut valider définitivement la commande.
+            </span>
+          </div>
+        )}
       </section>
     </div>
   );
