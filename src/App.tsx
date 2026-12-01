@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { LogOut, MessageSquare, Settings } from 'lucide-react';
+import { Eye, LogOut, MessageSquare, Settings } from 'lucide-react';
 import {
   DEFAULT_APE_PERMISSIONS,
+  DEFAULT_CUSTOM_BACKDROP_GUIDE,
+  DEFAULT_MARGIN_BREAKDOWN,
   DEFAULT_PRIVATE_SETTINGS,
   DEFAULT_SEASONS,
   DEFAULT_STUDIO_SETTINGS,
@@ -17,7 +19,7 @@ import ResetModal from './components/ResetModal';
 import SchoolAccessGate from './components/SchoolAccessGate';
 import Step2Packaging from './components/Step2Packaging';
 import Step3Catalog from './components/Step3Catalog';
-import Step3ShootConditions from './components/Step3ShootConditions';
+import Step3ShootConditions, { CUSTOM_BACKDROP_ID } from './components/Step3ShootConditions';
 import Step4Summary from './components/Step4Summary';
 import Stepper from './components/Stepper';
 import SummarySidebar from './components/SummarySidebar';
@@ -26,12 +28,16 @@ import {
   clearSessionsOnLogout,
   ensureAnonymousSession,
   ensureStudioSettingsSeeded,
+  fetchAuthorizedSchoolById,
+  loadPersistedUiSession,
   loadSchoolProject,
+  savePersistedUiSession,
   saveSchoolProject,
   subscribeToAllSchools,
   subscribeToPrivateSettings,
   subscribeToSchoolMessages,
   subscribeToStudioSettings,
+  verifyExistingAdminSession,
 } from './services/firestoreService';
 import type {
   ApePermissions,
@@ -44,12 +50,30 @@ import type {
   StudioCatalogSettings,
 } from './types';
 import { downloadSummaryPdf } from './utils/pdfGenerator';
-import { getActiveSeason, roundSeasonPrice } from './utils/seasons';
+import {
+  formatSeasonWithYear,
+  getActiveSeason,
+  getSeasonMultiplier,
+  roundSeasonPrice,
+} from './utils/seasons';
 
 const DEFAULT_SHOOT_CONDITIONS: ShootConditions = {
   siblings: 'oui',
   accessHours: '',
   notes: '',
+};
+
+const DEMO_SCHOOL: AuthorizedSchool = {
+  id: 'demo-school',
+  schoolName: 'École Exemple Jean Moulin',
+  city: 'Ville Démo',
+  contactName: 'Directeur / Directrice',
+  authorizedEmail: '',
+  phone: '',
+  classCount: '8',
+  studentCount: '200',
+  accessCode: 'DEMO',
+  active: true,
 };
 
 const TOP_NAV_STEPS: Array<{ step: StepNumber; label: string }> = [
@@ -61,12 +85,14 @@ const TOP_NAV_STEPS: Array<{ step: StepNumber; label: string }> = [
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
+  const [restoringSession, setRestoringSession] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [allSchoolsAdmin, setAllSchoolsAdmin] = useState<AuthorizedSchool[]>([]);
   const [activeSchool, setActiveSchool] = useState<AuthorizedSchool | null>(null);
   const [activeAccessRole, setActiveAccessRole] = useState<'school' | 'ape' | 'photographer'>(
     'school'
   );
+  const [demoMode, setDemoMode] = useState(false);
 
   const [adminGateOpen, setAdminGateOpen] = useState(false);
   const [adminSessionToken, setAdminSessionToken] = useState<string | null>(null);
@@ -107,22 +133,51 @@ export default function App() {
 
   const saveTimerRef = useRef<number | null>(null);
 
+  // Met à jour dynamiquement le titre de l'onglet navigateur avec le Nom du studio
   useEffect(() => {
-    void ensureAnonymousSession().catch(() => {
-      // Ignore si hors ligne
-    });
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+    const title = studioSettings.brandName?.trim() || 'Configurateur Photo Scolaire';
+    document.title = `${title} · Configurateur Photo Scolaire`;
+  }, [studioSettings.brandName]);
+
+  // 1. Connexion anonyme + restauration automatique de la session après F5
+  useEffect(() => {
+    void ensureAnonymousSession().catch(() => {});
+
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
+      if (!firebaseUser) {
+        setRestoringSession(false);
+        return;
+      }
+
+      const persisted = loadPersistedUiSession();
+      if (persisted?.mode === 'admin') {
+        const ok = await verifyExistingAdminSession();
+        if (ok) {
+          setIsAdmin(true);
+          setAdminSessionToken('admin-unlocked');
+        }
+      } else if ((persisted?.mode === 'school' || persisted?.mode === 'ape') && persisted.schoolId) {
+        const school = await fetchAuthorizedSchoolById(persisted.schoolId);
+        if (school) {
+          setActiveSchool(school);
+          setActiveAccessRole(persisted.mode);
+        }
+      }
+      setRestoringSession(false);
     });
+
     return () => unsub();
   }, []);
 
+  // 2. Paramètres publics du studio
   useEffect(() => {
     if (!user) return;
     const unsub = subscribeToStudioSettings(setStudioSettings);
     return () => unsub();
   }, [user]);
 
+  // 3. Données admin quand le photographe est connecté
   useEffect(() => {
     if (!user || !isAdmin) return;
     void ensureStudioSettingsSeeded();
@@ -136,13 +191,21 @@ export default function App() {
 
   const seasons = studioSettings.seasons ?? DEFAULT_SEASONS;
   const summerClosure = studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE;
+  const customBackdropGuide = studioSettings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE;
+  const marginBreakdown = studioSettings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN;
+
   const activeSeason = useMemo(
     () => getActiveSeason(selectedDates, seasons, summerClosure),
     [selectedDates, seasons, summerClosure]
   );
+  const activeSeasonLabel = useMemo(
+    () => formatSeasonWithYear(activeSeason, selectedDates),
+    [activeSeason, selectedDates]
+  );
 
+  // 4. Synchronisation catalogue & remise saisonnière
   useEffect(() => {
-    const multiplier = activeSeason?.multiplier ?? 1;
+    const multiplier = getSeasonMultiplier(activeSeason);
     setProducts((prev) => {
       const byId = new Map(prev.map((item) => [item.id, item]));
       return studioSettings.products.map((base) => {
@@ -173,21 +236,26 @@ export default function App() {
       studioSettings.packagingOptions.length > 0 &&
       !studioSettings.packagingOptions.some((o) => o.id === selectedPackagingId)
     ) {
-      setSelectedPackagingId(studioSettings.packagingOptions[0].id);
+      setSelectedPackagingId(
+        studioSettings.packagingOptions[1]?.id ?? studioSettings.packagingOptions[0].id
+      );
     }
 
     const enabledBackdrops = studioSettings.backdrops.filter((b) => b.enabled !== false);
+    const customAllowed = customBackdropGuide.enabled && selectedBackdropId === CUSTOM_BACKDROP_ID;
     if (
+      !customAllowed &&
       enabledBackdrops.length > 0 &&
       !enabledBackdrops.some((b) => b.id === selectedBackdropId)
     ) {
       setSelectedBackdropId(enabledBackdrops[0].id);
     }
-  }, [studioSettings, activeSeason, selectedPackagingId, selectedBackdropId]);
+  }, [studioSettings, activeSeason, selectedPackagingId, selectedBackdropId, customBackdropGuide.enabled]);
 
+  // 5. Chargement projet & messagerie de l'école active (hors mode démo)
   useEffect(() => {
-    if (!activeSchool) {
-      setProjectLoaded(false);
+    if (!activeSchool || demoMode) {
+      setProjectLoaded(demoMode);
       setMessages([]);
       return;
     }
@@ -212,7 +280,7 @@ export default function App() {
           setLastReference(saved.lastReference || '');
 
           const loadedSeason = getActiveSeason(loadedDates, seasons, summerClosure);
-          const mult = loadedSeason?.multiplier ?? 1;
+          const mult = getSeasonMultiplier(loadedSeason);
           const selectionMap = new Map(
             (saved.catalogSelections ?? []).map((entry) => [entry.id, entry])
           );
@@ -264,10 +332,11 @@ export default function App() {
       mounted = false;
       unsubMessages();
     };
-  }, [activeSchool?.id]);
+  }, [activeSchool?.id, demoMode]);
 
+  // 6. Auto-sauvegarde (désactivée en mode démo)
   useEffect(() => {
-    if (!activeSchool || !projectLoaded || showAdminConfig) return;
+    if (!activeSchool || !projectLoaded || showAdminConfig || demoMode) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = window.setTimeout(() => {
@@ -290,6 +359,7 @@ export default function App() {
     activeSchool,
     projectLoaded,
     showAdminConfig,
+    demoMode,
     selectedDates,
     selectedBackdropId,
     selectedPackagingId,
@@ -313,6 +383,13 @@ export default function App() {
         };
 
   const handleLogout = async () => {
+    if (demoMode) {
+      setDemoMode(false);
+      setActiveSchool(null);
+      setCurrentStep(1);
+      setMaxVisitedStep(1);
+      return;
+    }
     await clearSessionsOnLogout();
     setActiveSchool(null);
     setIsAdmin(false);
@@ -321,7 +398,17 @@ export default function App() {
     setActiveAccessRole('school');
   };
 
+  const handleStartDemo = () => {
+    setDemoMode(true);
+    setActiveSchool(DEMO_SCHOOL);
+    setActiveAccessRole('school');
+    setSelectedDates([]);
+    setCurrentStep(1);
+    setMaxVisitedStep(1);
+  };
+
   const handleOpenConfigGear = () => {
+    if (demoMode) return;
     if (isAdmin && adminSessionToken) {
       setShowAdminConfig(true);
       return;
@@ -387,13 +474,20 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const selectedBackdrop = studioSettings.backdrops.find((b) => b.id === selectedBackdropId);
+  const isCustomBackdrop = selectedBackdropId === CUSTOM_BACKDROP_ID;
+  const selectedBackdrop = isCustomBackdrop
+    ? undefined
+    : studioSettings.backdrops.find((b) => b.id === selectedBackdropId);
+  const customBackdropLabel = isCustomBackdrop
+    ? `${customBackdropGuide.title} (${customBackdropGuide.minWidthCm} × ${customBackdropGuide.minHeightCm} cm min.)`
+    : undefined;
+
   const selectedPackaging = studioSettings.packagingOptions.find(
     (p) => p.id === selectedPackagingId
   );
 
   const handleDownloadPdf = (referenceOverride?: string) => {
-    if (!activeSchool) return;
+    if (!activeSchool || demoMode) return;
     const activeItems = products.filter((p) => p.included);
     downloadSummaryPdf({
       reference: referenceOverride || lastReference || 'BROUILLON',
@@ -406,7 +500,7 @@ export default function App() {
       classCount: activeSchool.classCount,
       studentCount: activeSchool.studentCount,
       selectedDates,
-      backdropName: selectedBackdrop?.name ?? 'Non défini',
+      backdropName: customBackdropLabel || selectedBackdrop?.name || 'Non défini',
       packagingName: selectedPackaging?.name ?? 'Non défini',
       packagingUnitCost: selectedPackaging?.unitCost ?? 0,
       siblings: shootConditions.siblings,
@@ -430,14 +524,21 @@ export default function App() {
         };
       }
     }
-    if (currentStep === 3 && apePermissions.canEditDates && selectedDates.length === 0) {
+    if (currentStep === 3 && apePermissions.canEditDates && !demoMode && selectedDates.length === 0) {
       return {
         canProceed: false,
         hint: 'Sélectionnez au moins un jour libre (vert) dans le calendrier pour poursuivre.',
       };
     }
     return { canProceed: true, hint: '' };
-  }, [currentStep, products, selectedDates, apePermissions.canEditPrices, apePermissions.canEditDates]);
+  }, [
+    currentStep,
+    products,
+    selectedDates,
+    apePermissions.canEditPrices,
+    apePermissions.canEditDates,
+    demoMode,
+  ]);
 
   const senderRole: 'school' | 'photographer' | 'ape' = isAdmin
     ? 'photographer'
@@ -447,6 +548,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#475569] pb-24 lg:pb-16">
+      {demoMode && (
+        <div className="bg-[#1E3A8A] text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 no-print">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            MODE DÉMONSTRATION — Présentation partenaire (tarifs réels et marges masqués)
+          </span>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-lg bg-white/15 px-3 py-1 font-semibold hover:bg-white/25"
+          >
+            Quitter la démo
+          </button>
+        </div>
+      )}
+
       <header className="border-b border-slate-200 bg-white no-print">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 py-4">
           <span className="font-[var(--font-display)] text-lg font-bold tracking-tight text-[#1E3A8A] whitespace-nowrap shrink-0">
@@ -483,9 +600,9 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
+            {!demoMode && <PWAInstallButton />}
 
-            {activeSchool && !showAdminConfig && apePermissions.canViewMessages && (
+            {activeSchool && !showAdminConfig && apePermissions.canViewMessages && !demoMode && (
               <button
                 type="button"
                 onClick={() => setMessagingOpen(true)}
@@ -502,31 +619,37 @@ export default function App() {
                 type="button"
                 onClick={handleLogout}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-                title="Quitter la session"
+                title={demoMode ? 'Quitter la démo' : 'Quitter la session'}
                 aria-label="Quitter la session"
               >
                 <LogOut className="h-4 w-4" />
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handleOpenConfigGear}
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-                showAdminConfig
-                  ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-[#1E3A8A] hover:text-[#1E3A8A]'
-              }`}
-              title="Configuration photographe"
-              aria-label="Ouvrir le menu Configuration"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
+            {!demoMode && (
+              <button
+                type="button"
+                onClick={handleOpenConfigGear}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+                  showAdminConfig
+                    ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-[#1E3A8A] hover:text-[#1E3A8A]'
+                }`}
+                title="Configuration photographe"
+                aria-label="Ouvrir le menu Configuration"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {showAdminConfig && isAdmin ? (
+      {restoringSession ? (
+        <div className="min-h-[60vh] flex items-center justify-center text-sm text-slate-500">
+          Chargement de votre espace…
+        </div>
+      ) : showAdminConfig && isAdmin && !demoMode ? (
         <ConfigurationPanel
           studioSettings={studioSettings}
           privateSettings={privateSettings}
@@ -534,6 +657,7 @@ export default function App() {
           adminSessionToken={adminSessionToken}
           onClose={() => setShowAdminConfig(false)}
           onPreviewSchool={(school) => {
+            setDemoMode(false);
             setActiveSchool(school);
             setActiveAccessRole('photographer');
             setShowAdminConfig(false);
@@ -547,12 +671,16 @@ export default function App() {
           allSchoolsForAdmin={allSchoolsAdmin}
           accessError=""
           onLoginSuccess={(school, role) => {
+            setDemoMode(false);
             setActiveSchool(school);
             setActiveAccessRole(role);
           }}
+          onStartDemo={handleStartDemo}
           onAdminSelectPreviewSchool={(school) => {
+            setDemoMode(false);
             setActiveSchool(school);
             setActiveAccessRole('photographer');
+            savePersistedUiSession({ mode: 'school', schoolId: school.id });
           }}
           onOpenAdminConfig={handleOpenConfigGear}
         />
@@ -564,7 +692,7 @@ export default function App() {
                 {activeSchool.schoolName}
                 {activeSchool.city ? ` · ${activeSchool.city}` : ''}
                 {activeAccessRole === 'ape' ? ' · Espace APE' : ''}
-                {isAdmin ? ' · Aperçu photographe' : ''}
+                {isAdmin && !demoMode ? ' · Aperçu photographe' : ''}
               </p>
               <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#1E3A8A]">
                 Configurateur de Projet Photo Scolaire
@@ -572,7 +700,7 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {isAdmin && (
+              {isAdmin && !demoMode && (
                 <button
                   type="button"
                   onClick={() => setActiveSchool(null)}
@@ -581,7 +709,7 @@ export default function App() {
                   Changer d’école
                 </button>
               )}
-              {activeAccessRole !== 'ape' && (
+              {activeAccessRole !== 'ape' && !demoMode && (
                 <button
                   type="button"
                   onClick={() => setResetModalOpen(true)}
@@ -610,7 +738,9 @@ export default function App() {
                   onSelectAll={handleSelectAllProducts}
                   selectedPackaging={selectedPackaging}
                   activeSeason={activeSeason}
+                  selectedDates={selectedDates}
                   readOnly={!apePermissions.canEditPrices}
+                  demoMode={demoMode}
                 />
               )}
 
@@ -620,6 +750,7 @@ export default function App() {
                   selectedPackagingId={selectedPackagingId}
                   onSelectPackaging={setSelectedPackagingId}
                   studentCount={activeSchool.studentCount}
+                  demoMode={demoMode}
                 />
               )}
 
@@ -635,7 +766,9 @@ export default function App() {
                   onChangeShootConditions={setShootConditions}
                   seasons={seasons}
                   summerClosure={summerClosure}
+                  customBackdropGuide={customBackdropGuide}
                   readOnlyDates={!apePermissions.canEditDates}
+                  demoMode={demoMode}
                 />
               )}
 
@@ -648,6 +781,7 @@ export default function App() {
                   senderRole={senderRole}
                   selectedDates={selectedDates}
                   selectedBackdrop={selectedBackdrop}
+                  customBackdropLabel={customBackdropLabel}
                   selectedPackaging={selectedPackaging}
                   shootConditions={shootConditions}
                   products={products}
@@ -659,9 +793,11 @@ export default function App() {
                     setLastReference(ref);
                   }}
                   activeSeason={activeSeason}
+                  marginBreakdown={marginBreakdown}
                   canViewPrices={apePermissions.canViewPrices}
                   canValidate={apePermissions.canValidateProject}
                   canViewMessages={apePermissions.canViewMessages}
+                  demoMode={demoMode}
                 />
               )}
             </div>
@@ -671,6 +807,7 @@ export default function App() {
               activeSchool={activeSchool}
               selectedDates={selectedDates}
               selectedBackdrop={selectedBackdrop}
+              customBackdropLabel={customBackdropLabel}
               selectedPackaging={selectedPackaging}
               products={products}
               messageCount={messages.length}
@@ -684,6 +821,8 @@ export default function App() {
               onOpenMessaging={() => setMessagingOpen(true)}
               canViewPrices={apePermissions.canViewPrices}
               canViewMessages={apePermissions.canViewMessages}
+              demoMode={demoMode}
+              activeSeasonLabel={activeSeasonLabel}
             />
           </div>
         </main>
@@ -693,6 +832,7 @@ export default function App() {
         isOpen={adminGateOpen}
         onClose={() => setAdminGateOpen(false)}
         onUnlocked={(token) => {
+          setDemoMode(false);
           setIsAdmin(true);
           setAdminSessionToken(token);
           setAdminGateOpen(false);
@@ -700,7 +840,7 @@ export default function App() {
         }}
       />
 
-      {activeSchool && apePermissions.canViewMessages && (
+      {activeSchool && apePermissions.canViewMessages && !demoMode && (
         <MessagingDrawer
           isOpen={messagingOpen}
           onClose={() => setMessagingOpen(false)}
@@ -715,6 +855,7 @@ export default function App() {
               : activeSchool.contactName || activeSchool.schoolName
           }
           canSend={apePermissions.canSendMessages}
+          demoMode={demoMode}
         />
       )}
 
