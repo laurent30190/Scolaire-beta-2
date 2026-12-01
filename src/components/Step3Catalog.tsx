@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Minus, Plus, RotateCcw } from 'lucide-react';
+import { AlertCircle, CalendarRange, Eye, Lock, Minus, Plus, RotateCcw } from 'lucide-react';
 import { CATALOG_CATEGORIES } from '../config';
-import type { CatalogCategoryId, ConfiguredProduct, PackagingOption } from '../types';
+import type {
+  CatalogCategoryId,
+  ConfiguredProduct,
+  PackagingOption,
+  SeasonConfig,
+} from '../types';
 import { formatEuro } from '../utils/formatters';
+import { formatSeasonWithYear, getSeasonDiscountPercent } from '../utils/seasons';
 
 interface ProductRowProps {
   product: ConfiguredProduct;
+  readOnly: boolean;
+  demoMode: boolean;
   onToggle: (productId: string) => void;
   onUpdatePrice: (productId: string, price: number) => void;
 }
 
-function ProductRow({ product, onToggle, onUpdatePrice }: ProductRowProps) {
+function ProductRow({ product, readOnly, demoMode, onToggle, onUpdatePrice }: ProductRowProps) {
   const [draft, setDraft] = useState(product.schoolPrice.toFixed(2));
   const [belowNetWarning, setBelowNetWarning] = useState(false);
 
@@ -66,17 +74,17 @@ function ProductRow({ product, onToggle, onUpdatePrice }: ProductRowProps) {
       }`}
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {/* Interrupteur + Informations produit */}
         <div className="flex items-start gap-3.5 min-w-0 flex-1">
           <button
             type="button"
             role="switch"
+            disabled={readOnly}
             aria-checked={product.included}
             aria-label={`${product.included ? 'Exclure' : 'Inclure'} ${product.name}`}
-            onClick={() => onToggle(product.id)}
-            className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] focus-visible:ring-offset-2 ${
-              product.included ? 'bg-[#1E3A8A]' : 'bg-slate-300'
-            }`}
+            onClick={() => !readOnly && onToggle(product.id)}
+            className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-150 ${
+              readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+            } ${product.included ? 'bg-[#1E3A8A]' : 'bg-slate-300'}`}
           >
             <span
               className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
@@ -93,85 +101,99 @@ function ProductRow({ product, onToggle, onUpdatePrice }: ProductRowProps) {
               )}
             </div>
             <p className="mt-0.5 text-xs text-slate-600">{product.description}</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 tabular-nums">
-              <span>
-                Prix net photographe :{' '}
-                <strong className="font-mono font-medium text-slate-700">
-                  {formatEuro(product.netPrice)}
-                </strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Prix conseillé :{' '}
-                <strong className="font-mono font-medium text-slate-700">
-                  {formatEuro(product.recommendedPrice)}
-                </strong>
-              </span>
-            </div>
+
+            {demoMode ? (
+              <p className="mt-1.5 text-xs text-slate-400 italic">
+                Tarifs nets et conseillés communiqués dans votre espace école privé
+              </p>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 tabular-nums">
+                <span>
+                  Prix net photographe :{' '}
+                  <strong className="font-mono font-medium text-slate-700">
+                    {formatEuro(product.netPrice)}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Prix conseillé :{' '}
+                  <strong className="font-mono font-medium text-slate-700">
+                    {formatEuro(product.recommendedPrice)}
+                  </strong>
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Saisie tarifaire + Bénéfice net école */}
-        <div className="flex flex-wrap items-center justify-between md:justify-end gap-4 pl-14 md:pl-0">
-          <div>
-            <label
-              htmlFor={`price-${product.id}`}
-              className="block text-[11px] font-medium text-slate-500 mb-1"
-            >
-              Prix fixé par l’école
-            </label>
-            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-0.5">
-              <button
-                type="button"
-                disabled={!product.included || product.schoolPrice <= product.netPrice}
-                onClick={() => adjustPrice(-0.5)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed"
-                aria-label={`Diminuer le prix de ${product.name} de 0,50 €`}
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-
-              <div className="flex items-center px-1">
-                <input
-                  id={`price-${product.id}`}
-                  type="number"
-                  step="0.50"
-                  min={product.netPrice}
-                  disabled={!product.included}
-                  value={draft}
-                  onChange={handleInputChange}
-                  onBlur={handleBlur}
-                  className="w-16 bg-transparent py-1 text-center font-mono text-sm font-semibold text-[#1E3A8A] tabular-nums focus:outline-none disabled:text-slate-400"
-                />
-                <span className="pr-1.5 font-mono text-xs text-slate-400">€</span>
-              </div>
-
-              <button
-                type="button"
-                disabled={!product.included}
-                onClick={() => adjustPrice(0.5)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed"
-                aria-label={`Augmenter le prix de ${product.name} de 0,50 €`}
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="min-w-[122px] text-right">
-            <span className="block text-[11px] font-medium text-slate-500">Bénéfice école</span>
-            <span
-              className={`mt-1 block font-mono text-base font-semibold tabular-nums ${
-                product.included ? 'text-emerald-700' : 'text-slate-400'
-              }`}
-            >
-              {product.included ? `+${formatEuro(profit)}` : '—'}
+        {demoMode ? (
+          <div className="pl-14 md:pl-0 text-right shrink-0">
+            <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-500">
+              Tarif libre · Mode Démo
             </span>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-4 pl-14 md:pl-0">
+            <div>
+              <label
+                htmlFor={`price-${product.id}`}
+                className="block text-[11px] font-medium text-slate-500 mb-1"
+              >
+                Prix fixé par l’école
+              </label>
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-0.5">
+                <button
+                  type="button"
+                  disabled={readOnly || !product.included || product.schoolPrice <= product.netPrice}
+                  onClick={() => adjustPrice(-0.5)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed"
+                  aria-label={`Diminuer le prix de ${product.name} de 0,50 €`}
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+
+                <div className="flex items-center px-1">
+                  <input
+                    id={`price-${product.id}`}
+                    type="number"
+                    step="0.50"
+                    min={product.netPrice}
+                    disabled={readOnly || !product.included}
+                    value={draft}
+                    onChange={handleInputChange}
+                    onBlur={handleBlur}
+                    className="w-16 bg-transparent py-1 text-center font-mono text-sm font-semibold text-[#1E3A8A] tabular-nums focus:outline-none disabled:text-slate-400"
+                  />
+                  <span className="pr-1.5 font-mono text-xs text-slate-400">€</span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={readOnly || !product.included}
+                  onClick={() => adjustPrice(0.5)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed"
+                  aria-label={`Augmenter le prix de ${product.name} de 0,50 €`}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="min-w-[122px] text-right">
+              <span className="block text-[11px] font-medium text-slate-500">Bénéfice école</span>
+              <span
+                className={`mt-1 block font-mono text-base font-semibold tabular-nums ${
+                  product.included ? 'text-emerald-700' : 'text-slate-400'
+                }`}
+              >
+                {product.included ? `+${formatEuro(profit)}` : '—'}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
-      {belowNetWarning && product.included && (
+      {belowNetWarning && product.included && !readOnly && !demoMode && (
         <div
           role="alert"
           className="mt-3 ml-14 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-900"
@@ -194,6 +216,10 @@ interface Step3CatalogProps {
   onResetRecommended: () => void;
   onSelectAll: () => void;
   selectedPackaging: PackagingOption | undefined;
+  activeSeason?: SeasonConfig;
+  selectedDates?: string[];
+  readOnly?: boolean;
+  demoMode?: boolean;
 }
 
 export default function Step3Catalog({
@@ -203,6 +229,10 @@ export default function Step3Catalog({
   onResetRecommended,
   onSelectAll,
   selectedPackaging,
+  activeSeason,
+  selectedDates = [],
+  readOnly = false,
+  demoMode = false,
 }: Step3CatalogProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | CatalogCategoryId>('all');
 
@@ -211,43 +241,82 @@ export default function Step3Catalog({
       ? CATALOG_CATEGORIES
       : CATALOG_CATEGORIES.filter((c) => c.id === activeCategory);
 
+  const discountPct = activeSeason ? getSeasonDiscountPercent(activeSeason) : 0;
+  const seasonTitle = activeSeason ? formatSeasonWithYear(activeSeason, selectedDates) : '';
+
   return (
     <div className="space-y-6">
-      {/* En-tête de pilotage tarifaire */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div className="max-w-2xl">
             <h2 className="text-lg font-bold text-[#1E3A8A]">
-              Configuration du catalogue & liberté tarifaire
+              Configuration du catalogue &amp; liberté tarifaire
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-slate-600">
-              Activez les produits que vous souhaitez proposer aux familles et fixez librement vos
-              tarifs de vente. Votre école conserve{' '}
-              <strong className="font-semibold text-emerald-700">100 % de la différence</strong>{' '}
-              entre votre prix de vente et notre prix net photographe.
+              Activez les produits souhaités et fixez librement vos prix familles. Votre école
+              conserve <strong className="font-semibold text-emerald-700">100 % de la marge</strong>
+              .
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onSelectAll}
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              Tout activer
-            </button>
-            <button
-              type="button"
-              onClick={onResetRecommended}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
-              Prix conseillés
-            </button>
-          </div>
+          {!readOnly && !demoMode && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onSelectAll}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                Tout activer
+              </button>
+              <button
+                type="button"
+                onClick={onResetRecommended}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                Prix conseillés
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Rappel conditionnement + Filtres par catégorie */}
+        {demoMode && (
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-[#1E3A8A]">
+            <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>Mode DÉMO :</strong> vous pouvez activer ou retirer les produits librement.
+              Les tarifs réels sont masqués.
+            </span>
+          </div>
+        )}
+
+        {!demoMode && activeSeason && (
+          <div
+            className={`mt-4 flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs ${
+              discountPct > 0
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-blue-200/80 bg-blue-50/50 text-[#1E3A8A]'
+            }`}
+          >
+            <CalendarRange className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Période : <strong>{seasonTitle}</strong> —{' '}
+              {discountPct > 0 ? (
+                <strong>Remise de -{discountPct} % appliquée sur le tarif de base</strong>
+              ) : (
+                <span>Tarif de base ({activeSeason.description})</span>
+              )}
+            </span>
+          </div>
+        )}
+
+        {readOnly && !demoMode && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Accès APE en lecture seule : la modification des tarifs est réservée à l’école.</span>
+          </div>
+        )}
+
         <div className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
             <button
@@ -282,20 +351,21 @@ export default function Step3Catalog({
             })}
           </div>
 
-          {selectedPackaging && (
+          {selectedPackaging && !demoMode && (
             <p className="text-xs text-slate-500 tabular-nums">
               Conditionnement :{' '}
               <strong className="font-semibold text-slate-700">{selectedPackaging.name}</strong> (
               {selectedPackaging.unitCost === 0
-                ? '0,00 €'
-                : `-${formatEuro(selectedPackaging.unitCost)} / cde`}
+                ? 'inclus 0,00 €'
+                : selectedPackaging.unitCost < 0
+                ? `-${formatEuro(Math.abs(selectedPackaging.unitCost))} / cde`
+                : `+${formatEuro(selectedPackaging.unitCost)} / cde`}
               )
             </p>
           )}
         </div>
       </section>
 
-      {/* Sections par catégorie — surfaces uniques sans cartes imbriquées */}
       {visibleCategories.map((category) => {
         const categoryItems = products.filter((p) => p.categoryId === category.id);
         const activeCount = categoryItems.filter((p) => p.included).length;
@@ -320,6 +390,8 @@ export default function Step3Catalog({
                 <ProductRow
                   key={product.id}
                   product={product}
+                  readOnly={readOnly}
+                  demoMode={demoMode}
                   onToggle={onToggleProduct}
                   onUpdatePrice={onUpdatePrice}
                 />
