@@ -16,6 +16,8 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_APE_PERMISSIONS,
+  DEFAULT_CUSTOM_BACKDROP_GUIDE,
+  DEFAULT_MARGIN_BREAKDOWN,
   DEFAULT_PRIVATE_SETTINGS,
   DEFAULT_SEASONS,
   DEFAULT_STUDIO_SETTINGS,
@@ -28,6 +30,7 @@ import type {
   CatalogSelectionEntry,
   ConfiguredProduct,
   InvisiblePdfDispatch,
+  MessageAttachment,
   PackagingOption,
   PhotographerPrivateSettings,
   SchoolMessage,
@@ -38,6 +41,43 @@ import type {
 } from '../types';
 import { formatEuro } from '../utils/formatters';
 import { sendEmailViaEmailJS } from './emailService';
+
+const UI_SESSION_KEY = 'scolaire_ui_session_v1';
+
+export interface PersistedUiSession {
+  mode: 'admin' | 'school' | 'ape';
+  schoolId?: string;
+}
+
+export function savePersistedUiSession(session: PersistedUiSession): void {
+  try {
+    localStorage.setItem(UI_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPersistedUiSession(): PersistedUiSession | null {
+  try {
+    const raw = localStorage.getItem(UI_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedUiSession;
+    if (parsed?.mode === 'admin' || parsed?.mode === 'school' || parsed?.mode === 'ape') {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPersistedUiSession(): void {
+  try {
+    localStorage.removeItem(UI_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 export function emailToKey(email: string): string {
   return email
@@ -69,6 +109,9 @@ export function generateDocId(prefix: string): string {
   return `${prefix}_${rand}`;
 }
 
+// ============================================================================
+// 0. CONNEXION ANONYME SILENCIEUSE & ACCÈS PAR CODE (PERSISTANT AU RECHARGEMENT)
+// ============================================================================
 export async function ensureAnonymousSession(): Promise<User> {
   if (auth.currentUser) {
     return auth.currentUser;
@@ -88,9 +131,22 @@ export async function unlockPhotographerWithCode(code: string): Promise<string> 
       code: cleanCode,
       updatedAt: serverTimestamp(),
     });
+    savePersistedUiSession({ mode: 'admin' });
     return 'admin-unlocked';
   } catch {
     throw new Error('Code de configuration incorrect.');
+  }
+}
+
+export async function verifyExistingAdminSession(): Promise<boolean> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return false;
+    // Vérifie si l'utilisateur actuel a accès à settings/private (autorisé uniquement si admin)
+    await getDoc(doc(db, 'settings', 'private'));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -143,10 +199,28 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
     throw new Error('Le compte APE n’est pas activé pour cette école.');
   }
 
+  savePersistedUiSession({ mode: codeData.role, schoolId: school.id });
   return { school, role: codeData.role };
 }
 
+export async function fetchAuthorizedSchoolById(
+  schoolId: string
+): Promise<AuthorizedSchool | null> {
+  try {
+    const snap = await getDoc(doc(db, 'schools', schoolId));
+    if (!snap.exists()) return null;
+    const school = {
+      id: snap.id,
+      ...(snap.data() as Omit<AuthorizedSchool, 'id'>),
+    };
+    return school.active ? school : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function clearSessionsOnLogout(): Promise<void> {
+  clearPersistedUiSession();
   const user = auth.currentUser;
   if (!user) return;
   try {
@@ -161,6 +235,9 @@ export async function clearSessionsOnLogout(): Promise<void> {
   }
 }
 
+// ============================================================================
+// 1. STUDIO & PRIVATE SETTINGS
+// ============================================================================
 export async function ensureStudioSettingsSeeded(): Promise<void> {
   try {
     const studioRef = doc(db, 'settings', 'studio');
@@ -219,6 +296,8 @@ export function subscribeToStudioSettings(
               ? data.seasons
               : DEFAULT_SEASONS,
           summerClosure: data.summerClosure ?? DEFAULT_SUMMER_CLOSURE,
+          customBackdropGuide: data.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE,
+          marginBreakdown: data.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN,
           updatedAt: data.updatedAt ?? null,
         });
       } else {
@@ -248,7 +327,8 @@ export async function saveStudioSettings(
         const safeUrl =
           trimmedUrl.startsWith('/') ||
           trimmedUrl.startsWith('https://') ||
-          trimmedUrl.startsWith('http://')
+          trimmedUrl.startsWith('http://') ||
+          trimmedUrl.startsWith('data:image/')
             ? trimmedUrl
             : '';
         return { ...b, imageUrl: safeUrl };
@@ -256,6 +336,8 @@ export async function saveStudioSettings(
       bookedDates: settings.bookedDates.slice(0, 400),
       seasons: settings.seasons ?? DEFAULT_SEASONS,
       summerClosure: settings.summerClosure ?? DEFAULT_SUMMER_CLOSURE,
+      customBackdropGuide: settings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE,
+      marginBreakdown: settings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -356,6 +438,9 @@ async function getEmailRuntimeConfig(): Promise<{
   };
 }
 
+// ============================================================================
+// 2. AUTHORIZED SCHOOLS MANAGEMENT (+ APE ACCOUNT)
+// ============================================================================
 export function subscribeToAllSchools(
   onData: (schools: AuthorizedSchool[]) => void
 ): Unsubscribe {
@@ -538,6 +623,9 @@ export async function deleteAuthorizedSchool(school: AuthorizedSchool): Promise<
   }
 }
 
+// ============================================================================
+// 3. SCHOOL PROJECT STATE
+// ============================================================================
 export async function loadSchoolProject(schoolId: string): Promise<SchoolProjectDoc | null> {
   try {
     const snap = await getDoc(doc(db, 'projects', schoolId));
@@ -608,6 +696,9 @@ export async function saveSchoolProject(params: {
   }
 }
 
+// ============================================================================
+// 4. MESSAGERIE IMMUABLE + PIÈCES JOINTES + NOTIFICATION INSTANTANÉE
+// ============================================================================
 export function subscribeToSchoolMessages(
   schoolId: string,
   _schoolAuthorizedEmail: string,
@@ -637,14 +728,16 @@ export async function sendImmutableMessage(params: {
   senderRole: 'school' | 'photographer' | 'ape';
   senderName: string;
   body: string;
+  attachment?: MessageAttachment | null;
   messageType?: 'chat' | 'validation_summary';
 }): Promise<string> {
   const user = await ensureAnonymousSession();
   const trimmed = params.body.trim().slice(0, 3000);
-  if (!trimmed) {
+  if (!trimmed && !params.attachment) {
     throw new Error('Le message ne peut pas être vide.');
   }
 
+  const finalBody = trimmed || (params.attachment ? `Pièce jointe : ${params.attachment.name}` : '');
   const messageId = generateDocId('msg');
   const path = `schools/${params.school.id}/messages/${messageId}`;
 
@@ -653,10 +746,11 @@ export async function sendImmutableMessage(params: {
       schoolId: params.school.id,
       schoolAuthorizedEmail: params.school.authorizedEmail.trim().toLowerCase(),
       senderRole: params.senderRole,
-      senderName: params.senderName.trim().slice(0, 120) || 'Utilisateur',
+      senderName: params.senderName.trim().slice(0, 120) || 'Direction',
       senderEmail: (user.email || params.school.authorizedEmail || 'session@ecole.fr').toLowerCase(),
       authorUid: user.uid,
-      body: trimmed,
+      body: finalBody,
+      attachment: params.attachment ?? null,
       messageType: params.messageType ?? 'chat',
       createdAt: serverTimestamp(),
     });
@@ -668,27 +762,30 @@ export async function sendImmutableMessage(params: {
         templateId: emailCfg.emailjsTemplateId,
         publicKey: emailCfg.emailjsPublicKey,
       };
+      const attachmentNote = params.attachment
+        ? `\n\n[Pièce jointe envoyée : ${params.attachment.name}]`
+        : '';
 
       if (params.senderRole === 'photographer') {
         if (params.school.authorizedEmail) {
           void sendEmailViaEmailJS(ejsConfig, {
             toEmail: params.school.authorizedEmail,
             subject: `[Photo Scolaire] Réponse de votre photographe — ${params.school.schoolName}`,
-            message: `Bonjour ${params.school.contactName || ''},\n\nVotre photographe vous a répondu sur votre configurateur :\n\n"${trimmed}"\n\nCode d'accès école : ${params.school.accessCode}`,
+            message: `Bonjour ${params.school.contactName || ''},\n\nVotre photographe vous a répondu sur votre configurateur :\n\n"${finalBody}"${attachmentNote}\n\nCode d'accès école : ${params.school.accessCode}`,
           });
         }
         if (params.school.apeEnabled && params.school.apeEmail) {
           void sendEmailViaEmailJS(ejsConfig, {
             toEmail: params.school.apeEmail,
             subject: `[Photo Scolaire APE] Réponse du photographe — ${params.school.schoolName}`,
-            message: `Bonjour,\n\nVotre photographe a répondu sur l'espace de ${params.school.schoolName} :\n\n"${trimmed}"`,
+            message: `Bonjour,\n\nVotre photographe a répondu sur l'espace de ${params.school.schoolName} :\n\n"${finalBody}"${attachmentNote}`,
           });
         }
       } else {
         void sendEmailViaEmailJS(ejsConfig, {
           toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
           subject: `[Message ${params.senderRole === 'ape' ? 'APE' : 'École'}] ${params.school.schoolName}`,
-          message: `Nouveau message de ${params.senderName} (${params.school.schoolName} - ${params.school.city}) :\n\n"${trimmed}"`,
+          message: `Nouveau message de ${params.senderName} (${params.school.schoolName} - ${params.school.city}) :\n\n"${finalBody}"${attachmentNote}`,
           replyTo: params.school.authorizedEmail,
         });
       }
@@ -700,6 +797,9 @@ export async function sendImmutableMessage(params: {
   }
 }
 
+// ============================================================================
+// 5. VALIDATION + NOTIFICATION EMAIL AUTOMATIQUE
+// ============================================================================
 export async function validateConfigurationAndDispatchInvisibly(params: {
   school: AuthorizedSchool;
   brandName: string;
@@ -709,6 +809,7 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
   shootConditions: ShootConditions;
   products: ConfiguredProduct[];
   senderRole: 'school' | 'photographer' | 'ape';
+  customBackdropLabel?: string;
 }): Promise<{ reference: string }> {
   const user = await ensureAnonymousSession();
   const yearShort = String(new Date().getFullYear()).slice(-2);
@@ -725,7 +826,7 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
   await saveSchoolProject({
     school: params.school,
     selectedDates: params.selectedDates,
-    selectedBackdropId: params.selectedBackdrop?.id ?? '',
+    selectedBackdropId: params.selectedBackdrop?.id ?? (params.customBackdropLabel ? 'custom-school-backdrop' : ''),
     selectedPackagingId: params.selectedPackaging?.id ?? '',
     shootConditions: params.shootConditions,
     products: params.products,
@@ -733,10 +834,12 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
     lastReference: reference,
   });
 
+  const backdropTitle = params.customBackdropLabel || params.selectedBackdrop?.name || 'Non défini';
+
   const summaryMessageLines = [
     `Configuration validée (Réf. ${reference})`,
     `Dates demandées : ${params.selectedDates.join(', ') || 'Non précisées'}`,
-    `Fond studio : ${params.selectedBackdrop?.name ?? 'Non défini'}`,
+    `Fond studio : ${backdropTitle}`,
     `Conditionnement : ${params.selectedPackaging?.name ?? 'Non défini'}`,
     `Produits activés : ${activeProducts.length} article${activeProducts.length > 1 ? 's' : ''}`,
   ];
@@ -759,7 +862,7 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
     `Référence : ${reference}`,
     `Contact : ${params.school.contactName} · ${params.school.authorizedEmail} · ${params.school.phone}`,
     `Dates demandées : ${params.selectedDates.join(', ') || 'Aucune'}`,
-    `Fond choisi : ${params.selectedBackdrop?.name ?? 'Non défini'}`,
+    `Fond choisi : ${backdropTitle}`,
     `Conditionnement : ${params.selectedPackaging?.name ?? 'Non défini'} (${formatEuro(params.selectedPackaging?.unitCost ?? 0)} / cde)`,
     `Fratries : ${params.shootConditions.siblings} | Accès : ${params.shootConditions.accessHours || '-'}`,
     `Consignes : ${params.shootConditions.notes || 'Aucune'}`,
@@ -793,7 +896,7 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
       schoolName: params.school.schoolName.slice(0, 150),
       authorUid: user.uid,
       selectedDates: params.selectedDates.slice(0, 30),
-      backdropName: (params.selectedBackdrop?.name ?? 'Non défini').slice(0, 120),
+      backdropName: backdropTitle.slice(0, 120),
       packagingName: (params.selectedPackaging?.name ?? 'Non défini').slice(0, 120),
       packagingUnitCost: Number(params.selectedPackaging?.unitCost ?? 0),
       siblings: params.shootConditions.siblings,
@@ -827,4 +930,128 @@ export function subscribeToPdfDispatches(
       handleFirestoreError(error, OperationType.LIST, 'pdfDispatches');
     }
   );
+}
+
+// ============================================================================
+// 6. SAUVEGARDE & RESTAURATION COMPLÈTE SUR ORDINATEUR (.JSON)
+// ============================================================================
+export interface FullBackupPayload {
+  version: string;
+  exportedAt: string;
+  studioSettings: Omit<StudioCatalogSettings, 'updatedAt'>;
+  privateSettings: Omit<PhotographerPrivateSettings, 'updatedAt'>;
+  schools: Array<Record<string, unknown>>;
+  projects: Array<Record<string, unknown>>;
+  messagesBySchool: Record<string, Array<Record<string, unknown>>>;
+}
+
+export async function exportFullBackupData(): Promise<FullBackupPayload> {
+  const studioSnap = await getDoc(doc(db, 'settings', 'studio'));
+  const privateSnap = await getDoc(doc(db, 'settings', 'private'));
+  const schoolsSnap = await getDocs(collection(db, 'schools'));
+  const projectsSnap = await getDocs(collection(db, 'projects'));
+
+  const stripTimestamps = (obj: Record<string, unknown>): Record<string, unknown> => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === 'createdAt' || k === 'updatedAt') continue;
+      clean[k] = v;
+    }
+    return clean;
+  };
+
+  const schools: Array<Record<string, unknown>> = [];
+  const messagesBySchool: Record<string, Array<Record<string, unknown>>> = {};
+
+  for (const sDoc of schoolsSnap.docs) {
+    schools.push({ id: sDoc.id, ...stripTimestamps(sDoc.data() as Record<string, unknown>) });
+    const msgSnap = await getDocs(collection(db, 'schools', sDoc.id, 'messages'));
+    messagesBySchool[sDoc.id] = msgSnap.docs.map((m) => ({
+      id: m.id,
+      ...stripTimestamps(m.data() as Record<string, unknown>),
+    }));
+  }
+
+  const projects = projectsSnap.docs.map((p) => ({
+    id: p.id,
+    ...stripTimestamps(p.data() as Record<string, unknown>),
+  }));
+
+  return {
+    version: 'scolaire-backup-v1',
+    exportedAt: new Date().toISOString(),
+    studioSettings: (studioSnap.exists()
+      ? stripTimestamps(studioSnap.data() as Record<string, unknown>)
+      : DEFAULT_STUDIO_SETTINGS) as Omit<StudioCatalogSettings, 'updatedAt'>,
+    privateSettings: (privateSnap.exists()
+      ? stripTimestamps(privateSnap.data() as Record<string, unknown>)
+      : DEFAULT_PRIVATE_SETTINGS) as Omit<PhotographerPrivateSettings, 'updatedAt'>,
+    schools,
+    projects,
+    messagesBySchool,
+  };
+}
+
+export async function restoreFullBackupData(backup: FullBackupPayload): Promise<void> {
+  if (!backup || backup.version !== 'scolaire-backup-v1') {
+    throw new Error('Fichier de sauvegarde non reconnu.');
+  }
+
+  if (backup.studioSettings) {
+    await saveStudioSettings(backup.studioSettings);
+  }
+  if (backup.privateSettings) {
+    await savePrivateSettings(backup.privateSettings);
+  }
+
+  for (const s of backup.schools || []) {
+    const id = String(s.id || '');
+    if (!id) continue;
+    const { id: _ignored, ...rest } = s;
+    await setDoc(doc(db, 'schools', id), {
+      ...rest,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const accessCode = String(s.accessCode || '').trim().toUpperCase();
+    if (accessCode) {
+      await setDoc(doc(db, 'accessCodes', accessCode), {
+        schoolId: id,
+        role: 'school',
+        active: s.active !== false,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const apeCode = String(s.apeCode || '').trim().toUpperCase();
+    if (s.apeEnabled && apeCode && apeCode !== accessCode) {
+      await setDoc(doc(db, 'accessCodes', apeCode), {
+        schoolId: id,
+        role: 'ape',
+        active: s.active !== false,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  for (const p of backup.projects || []) {
+    const id = String(p.id || p.schoolId || '');
+    if (!id) continue;
+    const { id: _ignored, ...rest } = p;
+    await setDoc(doc(db, 'projects', id), {
+      ...rest,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  for (const [schoolId, msgs] of Object.entries(backup.messagesBySchool || {})) {
+    for (const m of msgs || []) {
+      const msgId = String(m.id || generateDocId('msg'));
+      const { id: _ignored, ...rest } = m;
+      await setDoc(doc(db, 'schools', schoolId, 'messages', msgId), {
+        ...rest,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }
 }
