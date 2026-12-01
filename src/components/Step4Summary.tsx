@@ -2,17 +2,20 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Eye,
   FileDown,
   Loader2,
   Lock,
   MessageSquare,
+  PieChart,
   Send,
 } from 'lucide-react';
-import { CATALOG_CATEGORIES } from '../config';
+import { CATALOG_CATEGORIES, DEFAULT_MARGIN_BREAKDOWN } from '../config';
 import { validateConfigurationAndDispatchInvisibly } from '../services/firestoreService';
 import type {
   AuthorizedSchool,
   ConfiguredProduct,
+  MarginBreakdownConfig,
   PackagingOption,
   SeasonConfig,
   ShootConditions,
@@ -24,6 +27,7 @@ import {
   formatEuro,
   formatFrenchDateLong,
 } from '../utils/formatters';
+import { formatSeasonWithYear, getSeasonDiscountPercent } from '../utils/seasons';
 
 interface Step4SummaryProps {
   brandName: string;
@@ -33,6 +37,7 @@ interface Step4SummaryProps {
   senderRole: 'school' | 'photographer' | 'ape';
   selectedDates: string[];
   selectedBackdrop: StudioBackdrop | undefined;
+  customBackdropLabel?: string;
   selectedPackaging: PackagingOption | undefined;
   shootConditions: ShootConditions;
   products: ConfiguredProduct[];
@@ -41,9 +46,11 @@ interface Step4SummaryProps {
   onOpenMessaging: () => void;
   onValidated: (reference: string) => void;
   activeSeason?: SeasonConfig;
+  marginBreakdown?: MarginBreakdownConfig;
   canViewPrices?: boolean;
   canValidate?: boolean;
   canViewMessages?: boolean;
+  demoMode?: boolean;
 }
 
 export default function Step4Summary({
@@ -54,6 +61,7 @@ export default function Step4Summary({
   senderRole,
   selectedDates,
   selectedBackdrop,
+  customBackdropLabel,
   selectedPackaging,
   shootConditions,
   products,
@@ -62,9 +70,11 @@ export default function Step4Summary({
   onOpenMessaging,
   onValidated,
   activeSeason,
+  marginBreakdown = DEFAULT_MARGIN_BREAKDOWN,
   canViewPrices = true,
   canValidate = true,
   canViewMessages = true,
+  demoMode = false,
 }: Step4SummaryProps) {
   const [participationRate, setParticipationRate] = useState(75);
   const [itemsPerOrder, setItemsPerOrder] = useState(1.4);
@@ -78,24 +88,40 @@ export default function Step4Summary({
     Number.isFinite(parsedStudents) && parsedStudents > 0 ? parsedStudents : 150;
   const estimatedOrders = Math.round((estimatedStudents * participationRate) / 100);
 
-  const avgUnitProfit =
+  const avgSellingPrice =
     activeProducts.length > 0
-      ? activeProducts.reduce((sum, p) => sum + (p.schoolPrice - p.netPrice), 0) /
-        activeProducts.length
+      ? activeProducts.reduce((sum, p) => sum + p.schoolPrice, 0) / activeProducts.length
+      : 0;
+  const avgNetPrice =
+    activeProducts.length > 0
+      ? activeProducts.reduce((sum, p) => sum + p.netPrice, 0) / activeProducts.length
       : 0;
 
-  const grossProfit = estimatedOrders * itemsPerOrder * avgUnitProfit;
-  const packagingImpact = estimatedOrders * (selectedPackaging?.unitCost ?? 0);
-  const netCooperativeProfit = Math.max(0, grossProfit - packagingImpact);
+  const avgOrderTotal = avgSellingPrice * itemsPerOrder;
+  const packagingUnit = selectedPackaging?.unitCost ?? 0;
+  const avgOrderPhotographerShare = Math.max(0, avgNetPrice * itemsPerOrder + packagingUnit);
+  const avgOrderSchoolShare = Math.max(0, avgOrderTotal - avgOrderPhotographerShare);
+
+  const schoolSharePct =
+    avgOrderTotal > 0 ? Math.round((avgOrderSchoolShare / avgOrderTotal) * 100) : 0;
+  const photographerSharePct = Math.max(0, 100 - schoolSharePct);
+
+  const totalSchoolEstimated = estimatedOrders * avgOrderSchoolShare;
+  const packagingImpact = estimatedOrders * packagingUnit;
+
+  const discountPct = activeSeason ? getSeasonDiscountPercent(activeSeason) : 0;
+  const seasonLabelWithYear = activeSeason
+    ? formatSeasonWithYear(activeSeason, selectedDates)
+    : '';
 
   const handleValidate = async () => {
-    if (!canValidate) return;
+    if (!canValidate || demoMode) return;
     if (activeProducts.length === 0) {
       setSubmitError("Veuillez activer au moins un produit à l'étape 1 avant de valider.");
       return;
     }
     if (selectedDates.length === 0) {
-      setSubmitError("Veuillez choisir au moins une date libre à l'étape 3 avant de valider.");
+      setSubmitError("Veuillez choisir au moins une date à l'étape 3 avant de valider.");
       return;
     }
 
@@ -108,6 +134,7 @@ export default function Step4Summary({
         brandName,
         selectedDates,
         selectedBackdrop,
+        customBackdropLabel,
         selectedPackaging,
         shootConditions,
         products,
@@ -196,19 +223,27 @@ export default function Step4Summary({
             <p className="mt-1 text-sm text-slate-600">
               Relisez les éléments sélectionnés pour{' '}
               <strong className="font-semibold text-slate-900">{activeSchool.schoolName}</strong>
-              {activeSeason ? ` (${activeSeason.label} · ${activeSeason.priceTierLabel})` : ''}.
+              {seasonLabelWithYear ? ` (${seasonLabelWithYear})` : ''}.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onDownloadPdf()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#1E3A8A] hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <FileDown className="h-4 w-4" aria-hidden="true" />
-            Télécharger le récapitulatif en PDF
-          </button>
+          {!demoMode && (
+            <button
+              type="button"
+              onClick={() => onDownloadPdf()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#1E3A8A] hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              Télécharger le récapitulatif en PDF
+            </button>
+          )}
         </div>
+
+        {!demoMode && discountPct > 0 && (
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
+            Remise {seasonLabelWithYear} appliquée : -{discountPct} % sur l’ensemble des tarifs.
+          </div>
+        )}
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print-avoid-break">
@@ -234,7 +269,7 @@ export default function Step4Summary({
             </div>
             {activeSchool.contactName && (
               <div className="flex justify-between gap-4">
-                <dt className="text-slate-500 shrink-0">Responsable</dt>
+                <dt className="text-slate-500 shrink-0">Directeur / Directrice</dt>
                 <dd className="text-right font-medium text-slate-800">
                   {activeSchool.contactName}
                 </dd>
@@ -288,7 +323,9 @@ export default function Step4Summary({
 
           <div className="pt-4 border-t border-slate-100">
             <h3 className="text-sm font-bold text-[#1E3A8A]">Fond studio sélectionné</h3>
-            {selectedBackdrop ? (
+            {customBackdropLabel ? (
+              <p className="mt-2 text-sm font-semibold text-slate-900">{customBackdropLabel}</p>
+            ) : selectedBackdrop ? (
               <div className="mt-2.5 flex items-center gap-3.5">
                 {selectedBackdrop.imageUrl && (
                   <img
@@ -323,15 +360,19 @@ export default function Step4Summary({
               <div className="mt-2 flex items-baseline justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{selectedPackaging.name}</p>
-                  <p className="text-xs text-slate-500">{selectedPackaging.highlight}</p>
+                  {!demoMode && (
+                    <p className="text-xs text-slate-500">{selectedPackaging.highlight}</p>
+                  )}
                 </div>
-                <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap shrink-0">
-                  {selectedPackaging.unitCost === 0
-                    ? 'Inclus (0,00 €)'
-                    : selectedPackaging.unitCost < 0
-                    ? `-${formatEuro(Math.abs(selectedPackaging.unitCost))} / cde`
-                    : `+${formatEuro(selectedPackaging.unitCost)} / cde`}
-                </span>
+                {!demoMode && (
+                  <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap shrink-0">
+                    {selectedPackaging.unitCost === 0
+                      ? 'Inclus (0,00 €)'
+                      : selectedPackaging.unitCost < 0
+                      ? `-${formatEuro(Math.abs(selectedPackaging.unitCost))} / cde`
+                      : `+${formatEuro(selectedPackaging.unitCost)} / cde`}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -340,18 +381,16 @@ export default function Step4Summary({
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white print-clean-border">
         <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 px-6 py-4">
-          <div>
-            <h3 className="text-base font-bold text-[#1E3A8A]">
-              Catalogue retenu ({activeProducts.length} article
-              {activeProducts.length > 1 ? 's' : ''})
-            </h3>
-          </div>
+          <h3 className="text-base font-bold text-[#1E3A8A]">
+            Catalogue retenu ({activeProducts.length} article
+            {activeProducts.length > 1 ? 's' : ''})
+          </h3>
           <button
             type="button"
             onClick={() => onJumpToStep(1)}
             className="text-xs font-medium text-[#1E3A8A] hover:underline no-print whitespace-nowrap shrink-0"
           >
-            Ajuster les tarifs
+            Ajuster les produits
           </button>
         </div>
 
@@ -360,7 +399,7 @@ export default function Step4Summary({
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                 <th className="py-3 pl-6 pr-4">Produit</th>
-                {canViewPrices && (
+                {canViewPrices && !demoMode && (
                   <>
                     <th className="px-4 py-3 text-right whitespace-nowrap">Prix net photographe</th>
                     <th className="px-4 py-3 text-right whitespace-nowrap">Tarif familles</th>
@@ -389,7 +428,7 @@ export default function Step4Summary({
                         <span className="font-semibold text-slate-900">{item.name}</span>
                         <span className="block text-xs text-slate-500">{item.description}</span>
                       </td>
-                      {canViewPrices && (
+                      {canViewPrices && !demoMode && (
                         <>
                           <td className="px-4 py-3 text-right font-mono text-slate-500 tabular-nums whitespace-nowrap">
                             {formatEuro(item.netPrice)}
@@ -411,16 +450,18 @@ export default function Step4Summary({
         </div>
       </section>
 
-      {canViewPrices && (
-        <section className="rounded-2xl border border-emerald-200/90 bg-white p-6 print-avoid-break print-clean-border">
+      {/* MARGE MOYENNE DE L'ÉCOLE (Part École / Part Photographe + Taxes & Coût de production) */}
+      {canViewPrices && !demoMode && (
+        <section className="rounded-2xl border border-emerald-200/90 bg-white p-6 space-y-5 print-avoid-break print-clean-border">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
             <div>
-              <h3 className="text-base font-bold text-[#1E3A8A]">
-                Projection indicative de bénéfice école / APE
+              <h3 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
+                <PieChart className="h-4 w-4" aria-hidden="true" />
+                Marge moyenne de l’école
               </h3>
               <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                Estimation sur {estimatedStudents} élèves, {participationRate} % de participation (
-                {estimatedOrders} commandes) et {itemsPerOrder.toFixed(1)} article moyen par famille.
+                Répartition sur une commande moyenne ({itemsPerOrder.toFixed(1)} article/famille) et
+                estimation pour {estimatedStudents} élèves ({participationRate} % de participation).
               </p>
             </div>
 
@@ -459,38 +500,64 @@ export default function Step4Summary({
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-            <div className="pb-4 sm:pb-0 sm:pr-6">
-              <span className="block text-xs font-medium text-slate-500">Marge brute estimée</span>
-              <span className="mt-1 block font-mono text-xl font-semibold text-slate-900 tabular-nums">
-                {formatEuro(grossProfit)}
+          {/* Barre visuelle Part École vs Part Photographe */}
+          <div>
+            <div className="flex justify-between text-xs font-semibold mb-2">
+              <span className="text-emerald-700">
+                Part École : {schoolSharePct} % ({formatEuro(avgOrderSchoolShare)} / commande)
+              </span>
+              <span className="text-[#1E3A8A]">
+                Part Photographe : {photographerSharePct} % ({formatEuro(avgOrderPhotographerShare)}{' '}
+                / commande)
               </span>
             </div>
-
-            <div className="py-4 sm:py-0 sm:px-6">
-              <span className="block text-xs font-medium text-slate-500">
-                Conditionnement ({estimatedOrders} commandes)
-              </span>
-              <span
-                className={`mt-1 block font-mono text-xl font-semibold tabular-nums ${
-                  packagingImpact <= 0 ? 'text-emerald-700' : 'text-slate-700'
-                }`}
-              >
-                {packagingImpact === 0
-                  ? '0,00 € (inclus)'
-                  : packagingImpact < 0
-                  ? `+${formatEuro(Math.abs(packagingImpact))} (économie)`
-                  : `-${formatEuro(packagingImpact)}`}
-              </span>
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="bg-emerald-600 transition-all"
+                style={{ width: `${schoolSharePct}%` }}
+              />
+              <div
+                className="bg-[#1E3A8A] transition-all"
+                style={{ width: `${photographerSharePct}%` }}
+              />
             </div>
+          </div>
 
-            <div className="pt-4 sm:pt-0 sm:pl-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
               <span className="block text-xs font-semibold text-emerald-800">
-                Recette nette estimée pour l’école
+                Part École estimée ({estimatedOrders} cdes)
               </span>
               <span className="mt-1 block font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                +{formatEuro(netCooperativeProfit)}
+                +{formatEuro(totalSchoolEstimated)}
               </span>
+              <span className="mt-1 block text-[11px] text-emerald-800/80">
+                {packagingImpact === 0
+                  ? 'Conditionnement inclus'
+                  : packagingImpact < 0
+                  ? `Inclut +${formatEuro(Math.abs(packagingImpact))} d’économie pochette`
+                  : `Après déduction pochette (-${formatEuro(packagingImpact)})`}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <span className="block text-xs font-semibold text-slate-700">
+                Part Photographe (dont charges)
+              </span>
+              <span className="mt-1 block font-mono text-xl font-semibold text-[#1E3A8A] tabular-nums">
+                {formatEuro(estimatedOrders * avgOrderPhotographerShare)}
+              </span>
+              <span className="mt-1 block text-[11px] text-slate-500">
+                Taxes &amp; TVA : {marginBreakdown.taxPercent} % · Coût de production :{' '}
+                {marginBreakdown.productionCostPercent} %
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <span className="block text-xs font-semibold text-slate-700">
+                Détail des coûts inclus
+              </span>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">{marginBreakdown.note}</p>
             </div>
           </div>
         </section>
@@ -507,7 +574,14 @@ export default function Step4Summary({
           </div>
         )}
 
-        {canValidate ? (
+        {demoMode ? (
+          <div className="flex items-center gap-2.5 text-xs text-[#1E3A8A] bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
+            <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Mode DÉMO : l’envoi final, les tarifs réels et la répartition financière sont masqués.
+            </span>
+          </div>
+        ) : canValidate ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-xs leading-relaxed text-slate-500 max-w-md">
               En validant, votre projet est transmis au photographe pour confirmation définitive des
