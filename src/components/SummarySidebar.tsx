@@ -21,6 +21,7 @@ interface SummarySidebarProps {
   activeSchool: AuthorizedSchool;
   selectedDates: string[];
   selectedBackdrop: StudioBackdrop | undefined;
+  customBackdropLabel?: string;
   selectedPackaging: PackagingOption | undefined;
   products: ConfiguredProduct[];
   messageCount: number;
@@ -32,6 +33,8 @@ interface SummarySidebarProps {
   onOpenMessaging: () => void;
   canViewPrices?: boolean;
   canViewMessages?: boolean;
+  demoMode?: boolean;
+  activeSeasonLabel?: string;
 }
 
 export default function SummarySidebar({
@@ -39,6 +42,7 @@ export default function SummarySidebar({
   activeSchool,
   selectedDates,
   selectedBackdrop,
+  customBackdropLabel,
   selectedPackaging,
   products,
   messageCount,
@@ -50,6 +54,8 @@ export default function SummarySidebar({
   onOpenMessaging,
   canViewPrices = true,
   canViewMessages = true,
+  demoMode = false,
+  activeSeasonLabel,
 }: SummarySidebarProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
@@ -71,6 +77,9 @@ export default function SummarySidebar({
     if (cost < 0) return `-${formatEuro(Math.abs(cost))} / cde`;
     return `+${formatEuro(cost)} / cde`;
   };
+
+  const backdropDisplay =
+    customBackdropLabel || (selectedBackdrop ? selectedBackdrop.name : 'Fond non défini');
 
   const renderDetails = () => (
     <dl className="divide-y divide-slate-100 text-sm">
@@ -99,17 +108,17 @@ export default function SummarySidebar({
           </span>
           <span className="text-xs text-slate-500 tabular-nums">sur {products.length}</span>
         </dd>
-        {canViewPrices && (
+        {canViewPrices && !demoMode && (
           <>
             <dd className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-xs text-emerald-800">Bénéfice moyen / art.</span>
+              <span className="text-xs text-emerald-800">Marge moyenne / art.</span>
               <span className="font-mono text-sm font-semibold text-emerald-700 tabular-nums">
                 +{formatEuro(averageProfit)}
               </span>
             </dd>
             {packProducts.length > 0 && (
               <dd className="mt-0.5 flex items-baseline justify-between gap-2">
-                <span className="text-xs text-slate-500">Bénéfice moyen / pack</span>
+                <span className="text-xs text-slate-500">Marge moyenne / pack</span>
                 <span className="font-mono text-xs font-medium text-emerald-700 tabular-nums">
                   +{formatEuro(avgPackProfit)}
                 </span>
@@ -125,7 +134,7 @@ export default function SummarySidebar({
           <span className="font-medium text-slate-800">
             {selectedPackaging ? selectedPackaging.name : 'Non défini'}
           </span>
-          {selectedPackaging && (
+          {selectedPackaging && !demoMode && (
             <span
               className={`font-mono text-xs font-medium tabular-nums whitespace-nowrap shrink-0 ${
                 selectedPackaging.unitCost <= 0 ? 'text-emerald-700' : 'text-slate-600'
@@ -139,9 +148,10 @@ export default function SummarySidebar({
 
       <div className="py-3">
         <dt className="text-xs font-medium text-slate-500">3. Prise de vue &amp; dates</dt>
-        <dd className="mt-1 font-medium text-slate-800">
-          {selectedBackdrop ? selectedBackdrop.name : 'Fond non défini'}
-        </dd>
+        <dd className="mt-1 font-medium text-slate-800">{backdropDisplay}</dd>
+        {activeSeasonLabel && selectedDates.length > 0 && (
+          <dd className="mt-0.5 text-xs font-semibold text-[#1E3A8A]">{activeSeasonLabel}</dd>
+        )}
         <dd className="mt-1 text-xs text-slate-600 tabular-nums">
           {selectedDates.length > 0
             ? selectedDates.map((d) => formatFrenchDateShort(d)).join(' · ')
@@ -181,7 +191,7 @@ export default function SummarySidebar({
                 Étape suivante
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
-            ) : (
+            ) : !demoMode ? (
               <button
                 type="button"
                 onClick={onDownloadPdf}
@@ -190,7 +200,7 @@ export default function SummarySidebar({
                 <FileDown className="h-4 w-4" aria-hidden="true" />
                 Télécharger le PDF
               </button>
-            )}
+            ) : null}
 
             {currentStep > 1 && (
               <button
@@ -203,7 +213,7 @@ export default function SummarySidebar({
               </button>
             )}
 
-            {canViewMessages && (
+            {canViewMessages && !demoMode && (
               <button
                 type="button"
                 onClick={onOpenMessaging}
@@ -231,7 +241,7 @@ export default function SummarySidebar({
               </button>
             </div>
             {renderDetails()}
-            {canViewMessages && (
+            {canViewMessages && !demoMode && (
               <button
                 type="button"
                 onClick={() => {
@@ -271,7 +281,7 @@ export default function SummarySidebar({
                 {activeProducts.length} produits · {selectedDates.length} date
                 {selectedDates.length > 1 ? 's' : ''}
               </span>
-              {canViewPrices && (
+              {canViewPrices && !demoMode && (
                 <span className="block truncate text-xs font-semibold text-emerald-700 tabular-nums">
                   Marge moy. +{formatEuro(averageProfit)} / art.
                 </span>
@@ -301,7 +311,7 @@ export default function SummarySidebar({
                 Suivant
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
-            ) : (
+            ) : !demoMode ? (
               <button
                 type="button"
                 onClick={onDownloadPdf}
@@ -310,7 +320,7 @@ export default function SummarySidebar({
                 <FileDown className="h-4 w-4" aria-hidden="true" />
                 PDF
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
