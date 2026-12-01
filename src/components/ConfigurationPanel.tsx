@@ -1,27 +1,39 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CalendarRange,
   Check,
+  Download,
   Eye,
   FileDown,
+  FileText,
+  ImagePlus,
   Lock,
   Mail,
+  Palette,
+  Paperclip,
+  PieChart,
   Plus,
   Save,
   Send,
   Trash2,
+  Upload,
   Users,
+  X,
 } from 'lucide-react';
 import {
   CATALOG_CATEGORIES,
   DEFAULT_APE_PERMISSIONS,
+  DEFAULT_CUSTOM_BACKDROP_GUIDE,
+  DEFAULT_MARGIN_BREAKDOWN,
   DEFAULT_SEASONS,
   DEFAULT_SUMMER_CLOSURE,
 } from '../config';
 import {
   createAuthorizedSchool,
   deleteAuthorizedSchool,
+  exportFullBackupData,
+  restoreFullBackupData,
   savePrivateSettings,
   saveStudioSettings,
   sendImmutableMessage,
@@ -29,12 +41,16 @@ import {
   subscribeToSchoolMessages,
   unlockPhotographerWithCode,
   updateAuthorizedSchool,
+  type FullBackupPayload,
 } from '../services/firestoreService';
 import type {
   ApePermissions,
   AuthorizedSchool,
   CatalogCategoryId,
+  CustomBackdropGuide,
   InvisiblePdfDispatch,
+  MarginBreakdownConfig,
+  MessageAttachment,
   PackagingOption,
   PhotographerPrivateSettings,
   ProductConfigItem,
@@ -45,7 +61,9 @@ import type {
   SummerClosureConfig,
 } from '../types';
 import { formatEuro } from '../utils/formatters';
+import { compressImageToDataUrl, fileToMessageAttachment } from '../utils/imageHelper';
 import { downloadSummaryPdf } from '../utils/pdfGenerator';
+import { getSeasonDiscountPercent } from '../utils/seasons';
 
 type ConfigTab = 'schools' | 'catalog' | 'packaging' | 'backdrops' | 'messages' | 'settings';
 
@@ -64,13 +82,13 @@ const TABS: Array<{ id: ConfigTab; label: string }> = [
   { id: 'packaging', label: 'Conditionnements' },
   { id: 'backdrops', label: 'Fonds photo' },
   { id: 'messages', label: 'Messagerie' },
-  { id: 'settings', label: 'Saisons, E-mails & PDF' },
+  { id: 'settings', label: 'Saisons, E-mails & Sauvegarde' },
 ];
 
 const APE_PERMISSION_LABELS: Array<{ key: keyof ApePermissions; label: string }> = [
   { key: 'canViewDates', label: 'Voir le calendrier et les dates' },
   { key: 'canEditDates', label: 'Choisir ou modifier les dates' },
-  { key: 'canViewPrices', label: 'Voir les tarifs et bénéfices' },
+  { key: 'canViewPrices', label: 'Voir les tarifs et marges' },
   { key: 'canEditPrices', label: 'Modifier les prix et produits' },
   { key: 'canViewMessages', label: 'Lire la messagerie' },
   { key: 'canSendMessages', label: 'Envoyer des messages' },
@@ -112,6 +130,12 @@ export default function ConfigurationPanel({
   );
   const [draftSummer, setDraftSummer] = useState<SummerClosureConfig>(
     studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE
+  );
+  const [draftCustomBackdrop, setDraftCustomBackdrop] = useState<CustomBackdropGuide>(
+    studioSettings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE
+  );
+  const [draftMarginBreakdown, setDraftMarginBreakdown] = useState<MarginBreakdownConfig>(
+    studioSettings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN
   );
   const [newBlockedDate, setNewBlockedDate] = useState('');
 
@@ -180,8 +204,12 @@ export default function ConfigurationPanel({
   );
   const [chatMessages, setChatMessages] = useState<SchoolMessage[]>([]);
   const [chatReply, setChatReply] = useState('');
+  const [chatAttachment, setChatAttachment] = useState<MessageAttachment | null>(null);
   const [sendingReply, setSendingReply] = useState(false);
   const [pdfDispatches, setPdfDispatches] = useState<InvisiblePdfDispatch[]>([]);
+
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDraftProducts(studioSettings.products);
@@ -190,6 +218,8 @@ export default function ConfigurationPanel({
     setDraftBookedDates(studioSettings.bookedDates);
     setDraftSeasons(studioSettings.seasons ?? DEFAULT_SEASONS);
     setDraftSummer(studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE);
+    setDraftCustomBackdrop(studioSettings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE);
+    setDraftMarginBreakdown(studioSettings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN);
     setDraftBrandName(studioSettings.brandName);
     setDraftSubtitle(studioSettings.studioSubtitle);
     setDraftPhone(studioSettings.contactPhone);
@@ -249,6 +279,8 @@ export default function ConfigurationPanel({
         bookedDates: overrides?.bookedDates ?? draftBookedDates,
         seasons: overrides?.seasons ?? draftSeasons,
         summerClosure: overrides?.summerClosure ?? draftSummer,
+        customBackdropGuide: overrides?.customBackdropGuide ?? draftCustomBackdrop,
+        marginBreakdown: overrides?.marginBreakdown ?? draftMarginBreakdown,
       });
       flashSuccess('Configuration enregistrée.');
     } catch (err) {
@@ -401,6 +433,38 @@ export default function ConfigurationPanel({
     void persistStudio({ packagingOptions: nextList });
   };
 
+  // Import d'une image de fond directement depuis l'ordinateur
+  const handleUploadNewBackdropImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 1100, 0.78);
+      setNewBackdrop((prev) => ({ ...prev, imageUrl: dataUrl }));
+      flashSuccess('Image prête ! Cliquez sur « Ajouter ce fond ».');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Impossible d'importer l'image.");
+    }
+  };
+
+  const handleUploadExistingBackdropImage = async (
+    idx: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 1100, 0.78);
+      const next = [...draftBackdrops];
+      next[idx] = { ...next[idx], imageUrl: dataUrl };
+      setDraftBackdrops(next);
+      flashSuccess('Image chargée ! Cliquez sur « Enregistrer » pour valider.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Impossible d'importer l'image.");
+    }
+  };
+
   const handleAddBackdrop = () => {
     if (!newBackdrop.name.trim()) return;
     const nextList: StudioBackdrop[] = [
@@ -420,10 +484,42 @@ export default function ConfigurationPanel({
     void persistStudio({ backdrops: nextList });
   };
 
+  const handleChatFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const att = await fileToMessageAttachment(file);
+      setChatAttachment(att);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Fichier trop lourd ou invalide.');
+    }
+  };
+
+  const handleChatPaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          try {
+            const att = await fileToMessageAttachment(file);
+            setChatAttachment(att);
+          } catch (err) {
+            setErrorMsg(err instanceof Error ? err.message : 'Capture invalide.');
+          }
+          return;
+        }
+      }
+    }
+  };
+
   const handleSendPhotographerReply = async (e: React.FormEvent) => {
     e.preventDefault();
     const school = schools.find((s) => s.id === selectedSchoolIdForChat);
-    if (!school || !chatReply.trim() || sendingReply) return;
+    if (!school || (!chatReply.trim() && !chatAttachment) || sendingReply) return;
 
     setSendingReply(true);
     setErrorMsg('');
@@ -433,9 +529,11 @@ export default function ConfigurationPanel({
         senderRole: 'photographer',
         senderName: draftBrandName || 'Photographe',
         body: chatReply.trim(),
+        attachment: chatAttachment,
         messageType: 'chat',
       });
       setChatReply('');
+      setChatAttachment(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Impossible d'envoyer le message.");
     } finally {
@@ -459,6 +557,8 @@ export default function ConfigurationPanel({
         bookedDates: draftBookedDates,
         seasons: draftSeasons,
         summerClosure: draftSummer,
+        customBackdropGuide: draftCustomBackdrop,
+        marginBreakdown: draftMarginBreakdown,
       });
 
       await savePrivateSettings(
@@ -473,7 +573,7 @@ export default function ConfigurationPanel({
         },
         adminSessionToken
       );
-      flashSuccess('Paramètres, saisons et e-mails enregistrés.');
+      flashSuccess('Tous vos paramètres ont été enregistrés.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
     } finally {
@@ -514,6 +614,58 @@ export default function ConfigurationPanel({
       flashSuccess('Votre nouveau code photographe est actif.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Impossible de modifier le code.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Télécharger une sauvegarde complète sur le PC
+  const handleDownloadFullBackup = async () => {
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const backup = await exportFullBackupData();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sauvegarde-configurateur-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      flashSuccess('Sauvegarde complète téléchargée sur votre ordinateur.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Impossible de créer la sauvegarde.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Restaurer depuis un fichier de sauvegarde
+  const handleRestoreFromFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (
+      !window.confirm(
+        'Voulez-vous restaurer cette sauvegarde ? Cela mettra à jour vos écoles, prix, fonds et paramètres.'
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as FullBackupPayload;
+      await restoreFullBackupData(parsed);
+      flashSuccess('Sauvegarde restaurée avec succès !');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Fichier de sauvegarde invalide.');
     } finally {
       setSaving(false);
     }
@@ -571,6 +723,7 @@ export default function ConfigurationPanel({
         </div>
       )}
 
+      {/* TAB 1 : ÉCOLES & APE */}
       {activeTab === 'schools' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -606,7 +759,7 @@ export default function ConfigurationPanel({
                 />
                 <input
                   type="text"
-                  placeholder="Nom du directeur"
+                  placeholder="Directeur / Directrice (ou APE)"
                   value={newSchool.contactName}
                   onChange={(e) => setNewSchool({ ...newSchool, contactName: e.target.value })}
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
@@ -934,13 +1087,14 @@ export default function ConfigurationPanel({
         </div>
       )}
 
+      {/* TAB 2 : CATALOGUE */}
       {activeTab === 'catalog' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-base font-bold text-[#1E3A8A]">Ajouter un produit au catalogue</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Prix de référence (Tarif moyenne saison). Les hausses/baisses selon la saison
-              s’appliquent automatiquement dessus.
+              Prix de base pour la Rentrée (0 % remise). Les remises Hiver et Printemps s’appliquent
+              automatiquement dessus.
             </p>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <select
@@ -1096,14 +1250,15 @@ export default function ConfigurationPanel({
         </div>
       )}
 
+      {/* TAB 3 : CONDITIONNEMENTS */}
       {activeTab === 'packaging' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-base font-bold text-[#1E3A8A]">Ajouter un conditionnement</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Mettez <strong>0.00</strong> pour un conditionnement inclus (comme Pochette Éco
-              simple), un nombre positif (ex. <strong>0.35</strong>) pour un supplément, ou un nombre
-              négatif (ex. <strong>-0.40</strong>) pour une option moins chère.
+              Mettez <strong>0.00</strong> pour inclus (Pochette Éco simple), un nombre positif (ex.{' '}
+              <strong>0.35</strong>) pour supplément, ou négatif (ex. <strong>-0.40</strong>) pour
+              moins cher.
             </p>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <input
@@ -1236,11 +1391,12 @@ export default function ConfigurationPanel({
         </div>
       )}
 
+      {/* TAB 4 : FONDS PHOTO (IMPORT PC + GUIDE "JE FAIS MON FOND") */}
       {activeTab === 'backdrops' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-base font-bold text-[#1E3A8A]">Ajouter un fond photo</h2>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
               <input
                 type="text"
                 placeholder="Nom du fond"
@@ -1262,13 +1418,16 @@ export default function ConfigurationPanel({
                 onChange={(e) => setNewBackdrop({ ...newBackdrop, description: e.target.value })}
                 className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
               />
-              <input
-                type="text"
-                placeholder="URL image"
-                value={newBackdrop.imageUrl}
-                onChange={(e) => setNewBackdrop({ ...newBackdrop, imageUrl: e.target.value })}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
+              <label className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#1E3A8A] bg-blue-50/40 px-3 py-2 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-50 cursor-pointer">
+                <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                <span>{newBackdrop.imageUrl ? 'Image prête ✓' : 'Importer image du PC'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadNewBackdropImage}
+                  className="hidden"
+                />
+              </label>
             </div>
             <div className="mt-3 flex justify-end">
               <button
@@ -1317,7 +1476,7 @@ export default function ConfigurationPanel({
                     )}
                   </div>
 
-                  <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
                     <input
                       type="text"
                       value={bg.name}
@@ -1338,17 +1497,16 @@ export default function ConfigurationPanel({
                       }}
                       className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                     />
-                    <input
-                      type="text"
-                      value={bg.imageUrl}
-                      placeholder="URL photo"
-                      onChange={(e) => {
-                        const next = [...draftBackdrops];
-                        next[idx] = { ...bg, imageUrl: e.target.value };
-                        setDraftBackdrops(next);
-                      }}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
-                    />
+                    <label className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-100 cursor-pointer">
+                      <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Changer l’image (PC)</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleUploadExistingBackdropImage(idx, e)}
+                        className="hidden"
+                      />
+                    </label>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
@@ -1382,18 +1540,113 @@ export default function ConfigurationPanel({
               ))}
             </div>
           </section>
+
+          {/* Réglages de l'option "Je fais mon fond" */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
+                  <Palette className="h-4 w-4" aria-hidden="true" />
+                  Option « Je fais mon fond » (réglages pour les écoles)
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Modifiez les tailles minimales et conseils affichés aux écoles qui fabriquent leur
+                  propre décor.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => persistStudio()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                Enregistrer ce guide
+              </button>
+            </div>
+
+            <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draftCustomBackdrop.enabled}
+                onChange={(e) =>
+                  setDraftCustomBackdrop({ ...draftCustomBackdrop, enabled: e.target.checked })
+                }
+                className="h-4 w-4 accent-[#1E3A8A]"
+              />
+              Proposer « Je fais mon fond » aux écoles
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Largeur minimale (cm)
+                </label>
+                <input
+                  type="text"
+                  value={draftCustomBackdrop.minWidthCm}
+                  onChange={(e) =>
+                    setDraftCustomBackdrop({ ...draftCustomBackdrop, minWidthCm: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Hauteur minimale (cm)
+                </label>
+                <input
+                  type="text"
+                  value={draftCustomBackdrop.minHeightCm}
+                  onChange={(e) =>
+                    setDraftCustomBackdrop({ ...draftCustomBackdrop, minHeightCm: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Méthode recommandée
+              </label>
+              <textarea
+                rows={2}
+                value={draftCustomBackdrop.methodText}
+                onChange={(e) =>
+                  setDraftCustomBackdrop({ ...draftCustomBackdrop, methodText: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Conseils pratiques &amp; précautions
+              </label>
+              <textarea
+                rows={2}
+                value={draftCustomBackdrop.tipsText}
+                onChange={(e) =>
+                  setDraftCustomBackdrop({ ...draftCustomBackdrop, tipsText: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+          </section>
         </div>
       )}
 
+      {/* TAB 5 : MESSAGERIE AVEC PIÈCES JOINTES */}
       {activeTab === 'messages' && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="border-b border-slate-100 px-6 py-4">
             <h2 className="text-base font-bold text-[#1E3A8A]">
-              Messagerie centralisée (notification e-mail auto à l’école lors de votre réponse)
+              Messagerie centralisée (avec photos, captures d’écran et documents)
             </h2>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
               <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-              <span>Stockage immuable garanti : aucun message ne peut être modifié ni supprimé.</span>
+              <span>Chaque réponse envoie automatiquement une notification par e-mail à l’école.</span>
             </p>
           </div>
 
@@ -1440,6 +1693,8 @@ export default function ConfigurationPanel({
                     chatMessages.map((msg) => {
                       const isPhoto = msg.senderRole === 'photographer';
                       const isSummary = msg.messageType === 'validation_summary';
+                      const att = msg.attachment;
+                      const isImage = Boolean(att?.type?.startsWith('image/'));
                       const timeStr =
                         msg.createdAt && typeof msg.createdAt.toDate === 'function'
                           ? new Intl.DateTimeFormat('fr-FR', {
@@ -1469,7 +1724,30 @@ export default function ConfigurationPanel({
                                 : 'border border-slate-200 bg-white text-slate-800'
                             }`}
                           >
-                            {msg.body}
+                            {msg.body && <div>{msg.body}</div>}
+                            {att && (
+                              <div className="mt-2.5">
+                                {isImage ? (
+                                  <a href={att.dataUrl} download={att.name} className="block">
+                                    <img
+                                      src={att.dataUrl}
+                                      alt={att.name}
+                                      className="max-h-56 rounded-xl object-contain"
+                                    />
+                                  </a>
+                                ) : (
+                                  <a
+                                    href={att.dataUrl}
+                                    download={att.name}
+                                    className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold"
+                                  >
+                                    <FileText className="h-4 w-4" aria-hidden="true" />
+                                    <span className="truncate">{att.name}</span>
+                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </a>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -1479,24 +1757,56 @@ export default function ConfigurationPanel({
 
                 <form
                   onSubmit={handleSendPhotographerReply}
-                  className="border-t border-slate-200 bg-white p-4 flex items-end gap-2"
+                  className="border-t border-slate-200 bg-white p-4 space-y-2"
                 >
-                  <textarea
-                    rows={2}
-                    maxLength={3000}
-                    value={chatReply}
-                    onChange={(e) => setChatReply(e.target.value)}
-                    placeholder={`Répondre à ${selectedChatSchool?.schoolName ?? 'l’école'}…`}
-                    className="flex-1 resize-none rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900"
+                  {chatAttachment && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs">
+                      <span className="truncate font-medium">{chatAttachment.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setChatAttachment(null)}
+                        className="rounded p-1 text-slate-500 hover:bg-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <input
+                    ref={chatFileInputRef}
+                    type="file"
+                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                    onChange={handleChatFileSelect}
+                    className="hidden"
                   />
-                  <button
-                    type="submit"
-                    disabled={!chatReply.trim() || sendingReply || !selectedChatSchool}
-                    className="flex h-10 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300 shrink-0"
-                  >
-                    <Send className="h-4 w-4" aria-hidden="true" />
-                    Envoyer
-                  </button>
+
+                  <div className="flex items-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => chatFileInputRef.current?.click()}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                      title="Joindre un fichier ou image"
+                    >
+                      <Paperclip className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <textarea
+                      rows={2}
+                      maxLength={3000}
+                      value={chatReply}
+                      onChange={(e) => setChatReply(e.target.value)}
+                      onPaste={handleChatPaste}
+                      placeholder={`Répondre à ${selectedChatSchool?.schoolName ?? 'l’école'} (ou Ctrl+V capture)…`}
+                      className="flex-1 resize-none rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900"
+                    />
+                    <button
+                      type="submit"
+                      disabled={(!chatReply.trim() && !chatAttachment) || sendingReply || !selectedChatSchool}
+                      className="flex h-10 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300 shrink-0"
+                    >
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                      Envoyer
+                    </button>
+                  </div>
                 </form>
               </div>
             </div>
@@ -1504,27 +1814,29 @@ export default function ConfigurationPanel({
         </section>
       )}
 
+      {/* TAB 6 : SAISONS (REMISE), TAXES/COÛTS, E-MAIL INSTANTANÉ & SAUVEGARDE PC */}
       {activeTab === 'settings' && (
         <div className="space-y-6">
           <form
             onSubmit={handleSaveAllSettings}
             className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6"
           >
+            {/* 3 Saisons avec remise sur le prix de base (Rentrée) */}
             <div className="space-y-4">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
                   <CalendarRange className="h-4 w-4" aria-hidden="true" />
-                  3 Saisons tarifaires &amp; fermeture d’été
+                  3 Périodes &amp; Remises sur le tarif de base
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Variation en % par rapport au tarif moyenne saison (ex. +15 pour +15 %, -10 pour
-                  -10 %, 0 pour le prix moyen).
+                  La <strong>Rentrée</strong> est au prix de base (0 % remise). Réglez la remise en
+                  % pour <strong>Saison Hiver</strong> et <strong>Saison Printemps</strong>.
                 </p>
               </div>
 
               <div className="space-y-3">
                 {draftSeasons.map((season, idx) => {
-                  const pct = Math.round((season.multiplier - 1) * 100);
+                  const discount = getSeasonDiscountPercent(season);
                   return (
                     <div
                       key={season.id}
@@ -1532,7 +1844,7 @@ export default function ConfigurationPanel({
                     >
                       <div className="sm:col-span-4">
                         <p className="text-sm font-bold text-[#1E3A8A]">{season.label}</p>
-                        <p className="text-xs text-slate-500">{season.priceTierLabel}</p>
+                        <p className="text-xs text-slate-500">{season.description}</p>
                       </div>
                       <div className="sm:col-span-3">
                         <label className="block text-[10px] text-slate-500">Début (MM-JJ)</label>
@@ -1561,17 +1873,22 @@ export default function ConfigurationPanel({
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block text-[10px] text-slate-500">Variation (%)</label>
+                        <label className="block text-[10px] text-slate-500">Remise (%)</label>
                         <input
                           type="number"
+                          min={0}
+                          max={70}
                           step="1"
-                          value={pct}
+                          value={discount}
                           onChange={(e) => {
-                            const nextPct = Number(e.target.value) || 0;
+                            const nextDisc = Math.max(0, Math.min(70, Number(e.target.value) || 0));
                             const next = [...draftSeasons];
                             next[idx] = {
                               ...season,
-                              multiplier: Math.max(0.2, Math.round((1 + nextPct / 100) * 100) / 100),
+                              discountPercent: nextDisc,
+                              multiplier: Math.max(0.3, Math.round((1 - nextDisc / 100) * 100) / 100),
+                              priceTierLabel:
+                                nextDisc === 0 ? 'Tarif de base' : `Remise -${nextDisc} %`,
                             };
                             setDraftSeasons(next);
                           }}
@@ -1591,7 +1908,9 @@ export default function ConfigurationPanel({
                   <input
                     type="text"
                     value={draftSummer.startMonthDay}
-                    onChange={(e) => setDraftSummer({ ...draftSummer, startMonthDay: e.target.value })}
+                    onChange={(e) =>
+                      setDraftSummer({ ...draftSummer, startMonthDay: e.target.value })
+                    }
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
                   />
                 </div>
@@ -1602,30 +1921,95 @@ export default function ConfigurationPanel({
                   <input
                     type="text"
                     value={draftSummer.endMonthDay}
-                    onChange={(e) => setDraftSummer({ ...draftSummer, endMonthDay: e.target.value })}
+                    onChange={(e) =>
+                      setDraftSummer({ ...draftSummer, endMonthDay: e.target.value })
+                    }
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
                   />
                 </div>
               </div>
             </div>
 
+            {/* Marge moyenne de l'école : Taxes & Coûts de production */}
+            <div className="pt-5 border-t border-slate-100 space-y-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
+                  <PieChart className="h-4 w-4" aria-hidden="true" />
+                  Précisions sur les taxes &amp; coûts de production (affichés à l’étape 4)
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Taxes &amp; TVA (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={draftMarginBreakdown.taxPercent}
+                    onChange={(e) =>
+                      setDraftMarginBreakdown({
+                        ...draftMarginBreakdown,
+                        taxPercent: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Coût de production / labo (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={80}
+                    value={draftMarginBreakdown.productionCostPercent}
+                    onChange={(e) =>
+                      setDraftMarginBreakdown({
+                        ...draftMarginBreakdown,
+                        productionCostPercent: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Explication des charges &amp; coûts incluse dans la Part Photographe
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftMarginBreakdown.note}
+                  onChange={(e) =>
+                    setDraftMarginBreakdown({ ...draftMarginBreakdown, note: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Notification par e-mail instantanée */}
             <div className="pt-5 border-t border-slate-100 space-y-4">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
                   <Mail className="h-4 w-4" aria-hidden="true" />
-                  Notifications e-mail automatiques (EmailJS gratuit)
+                  Notification par e-mail instantanée
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Créez un compte gratuit sur <strong>emailjs.com</strong> avec un modèle utilisant{' '}
-                  <code>{'{{to_email}}'}</code>, <code>{'{{subject}}'}</code> et{' '}
-                  <code>{'{{message}}'}</code>, puis collez les 3 codes ci-dessous.
+                  Recevez instantanément un e-mail lorsqu’une école vous écrit ou valide sa séance,
+                  et prévenez l’école quand vous lui répondez.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Votre email de réception
+                    Votre e-mail de réception
                   </label>
                   <input
                     type="email"
@@ -1637,7 +2021,7 @@ export default function ConfigurationPanel({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    EmailJS Service ID
+                    Identifiant de service d’envoi
                   </label>
                   <input
                     type="text"
@@ -1649,7 +2033,7 @@ export default function ConfigurationPanel({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    EmailJS Template ID
+                    Identifiant du modèle e-mail
                   </label>
                   <input
                     type="text"
@@ -1661,7 +2045,7 @@ export default function ConfigurationPanel({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    EmailJS Public Key
+                    Clé publique d’envoi
                   </label>
                   <input
                     type="text"
@@ -1674,10 +2058,11 @@ export default function ConfigurationPanel({
               </div>
             </div>
 
+            {/* Nom du studio (appliqué partout) */}
             <div className="pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Nom du studio
+                  Nom du studio (utilisé partout comme nom du site)
                 </label>
                 <input
                   type="text"
@@ -1711,6 +2096,7 @@ export default function ConfigurationPanel({
               </div>
             </div>
 
+            {/* Dates bloquées */}
             <div className="pt-4 border-t border-slate-100">
               <p className="text-xs font-semibold text-slate-700 mb-2">
                 Bloquer manuellement des dates déjà prises :
@@ -1762,6 +2148,50 @@ export default function ConfigurationPanel({
             </div>
           </form>
 
+          {/* SAUVEGARDE & RESTAURATION COMPLÈTE SUR L'ORDINATEUR */}
+          <section className="rounded-2xl border border-blue-200 bg-blue-50/30 p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-[#1E3A8A]">
+                Sauvegarde complète sur votre ordinateur
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Téléchargez un fichier unique contenant toutes vos écoles, produits, prix, fonds,
+                messages et paramètres pour pouvoir réinstaller votre site à l’identique à tout
+                moment.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleDownloadFullBackup}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-950"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Télécharger la sauvegarde complète (.json)
+              </button>
+
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleRestoreFromFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => restoreInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#1E3A8A] bg-white px-4 py-2.5 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-50"
+              >
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Restaurer depuis une sauvegarde
+              </button>
+            </div>
+          </section>
+
+          {/* Archives PDF */}
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="border-b border-slate-100 px-6 py-4">
               <h2 className="text-base font-bold text-[#1E3A8A]">
@@ -1830,6 +2260,7 @@ export default function ConfigurationPanel({
             )}
           </section>
 
+          {/* Code secret photographe */}
           <form
             onSubmit={handleChangeAdminCode}
             className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
@@ -1838,9 +2269,6 @@ export default function ConfigurationPanel({
               <h2 className="text-base font-bold text-[#1E3A8A]">
                 Modifier votre code secret photographe
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Code actuel par défaut : <code>Lauser-2030</code>.
-              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <input
