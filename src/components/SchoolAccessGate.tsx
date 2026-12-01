@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, KeyRound, Lock, Settings, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Eye, KeyRound, Lock, Settings, ShieldCheck } from 'lucide-react';
 import { loginWithUniqueAccessCode } from '../services/firestoreService';
 import type { AuthorizedSchool } from '../types';
 
@@ -17,6 +17,7 @@ interface SchoolAccessGateProps {
   onSignOut?: () => Promise<void>;
   onVerifySchoolCode?: (code: string) => void;
   onLoginSuccess?: (school: AuthorizedSchool, role: 'school' | 'ape') => void;
+  onStartDemo?: () => void;
   onAdminSelectPreviewSchool: (school: AuthorizedSchool) => void;
   onOpenAdminConfig: () => void;
 }
@@ -29,6 +30,7 @@ export default function SchoolAccessGate({
   accessError,
   onVerifySchoolCode,
   onLoginSuccess,
+  onStartDemo,
   onAdminSelectPreviewSchool,
   onOpenAdminConfig,
 }: SchoolAccessGateProps) {
@@ -66,7 +68,7 @@ export default function SchoolAccessGate({
     <div className="min-h-[calc(100vh-73px)] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <p className="text-xs font-medium text-slate-500">
-          Espace privé Direction d’école &amp; APE · {studioSubtitle}
+          Espace privé Direction d’école (Directeur / Directrice) &amp; APE · {studioSubtitle}
         </p>
         <h1 className="mt-1.5 text-2xl font-bold text-[#1E3A8A]">
           Configurateur de Projet Photo Scolaire
@@ -87,14 +89,26 @@ export default function SchoolAccessGate({
                     Ouvrez la Configuration pour gérer vos écoles, vos comptes APE, vos saisons et
                     vos tarifs.
                   </p>
-                  <button
-                    type="button"
-                    onClick={onOpenAdminConfig}
-                    className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950"
-                  >
-                    <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                    Ouvrir la Configuration
-                  </button>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onOpenAdminConfig}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950"
+                    >
+                      <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                      Ouvrir la Configuration
+                    </button>
+                    {onStartDemo && (
+                      <button
+                        type="button"
+                        onClick={onStartDemo}
+                        className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Eye className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                        Lancer le mode DÉMO
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -153,7 +167,7 @@ export default function SchoolAccessGate({
                   required
                   autoFocus
                   autoComplete="off"
-                  placeholder="Ex. : 2030LS"
+                  placeholder="Saisissez votre code d’accès"
                   value={schoolCode}
                   onChange={(e) => setSchoolCode(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-3 text-sm font-mono uppercase tracking-wide text-slate-900 placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
@@ -179,7 +193,20 @@ export default function SchoolAccessGate({
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            <div className="pt-4 border-t border-slate-100 flex justify-center">
+            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              {onStartDemo ? (
+                <button
+                  type="button"
+                  onClick={onStartDemo}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50"
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  Visite DÉMO (sans tarifs réels)
+                </button>
+              ) : (
+                <span />
+              )}
+
               <button
                 type="button"
                 onClick={onOpenAdminConfig}
