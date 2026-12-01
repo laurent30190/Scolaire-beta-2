@@ -7,6 +7,7 @@ interface Step2PackagingProps {
   selectedPackagingId: string;
   onSelectPackaging: (packagingId: string) => void;
   studentCount: string;
+  demoMode?: boolean;
 }
 
 export default function Step2Packaging({
@@ -14,6 +15,7 @@ export default function Step2Packaging({
   selectedPackagingId,
   onSelectPackaging,
   studentCount,
+  demoMode = false,
 }: Step2PackagingProps) {
   const parsedStudents = Number(studentCount);
   const sampleOrders =
@@ -28,8 +30,8 @@ export default function Step2Packaging({
           Choix du conditionnement des pochettes
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          La <strong>Pochette Éco simple</strong> est déjà comprise dans le prix des produits
-          (0,00 €). Les options en dessous réduisent le coût et augmentent la marge de l’école.
+          La <strong>Pochette Éco simple</strong> est déjà comprise dans le prix des produits. Les
+          options en dessous réduisent le coût et augmentent la marge de l’école.
         </p>
       </div>
 
@@ -64,7 +66,7 @@ export default function Step2Packaging({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="text-base font-bold text-[#1E3A8A]">{option.name}</span>
-                    {option.highlight && (
+                    {!demoMode && option.highlight && (
                       <>
                         <span aria-hidden="true" className="text-slate-300">
                           ·
@@ -84,40 +86,56 @@ export default function Step2Packaging({
                     {option.description}
                   </p>
 
-                  <p
-                    className={`mt-1.5 text-xs font-medium ${
-                      isIncluded || isCheaper ? 'text-emerald-700' : 'text-slate-500'
-                    }`}
-                  >
-                    {isIncluded
-                      ? 'Comprise dans le tarif des produits (0,00 € ajouté)'
-                      : isCheaper
-                      ? `Moins cher : +${formatEuro(Math.abs(option.unitCost))} ajouté à votre marge par commande`
-                      : `Supplément ajouté : ${formatEuro(option.unitCost)} déduit par commande`}
-                  </p>
+                  {!demoMode && (
+                    <p
+                      className={`mt-1.5 text-xs font-medium ${
+                        isIncluded || isCheaper ? 'text-emerald-700' : 'text-slate-500'
+                      }`}
+                    >
+                      {isIncluded
+                        ? 'Comprise dans le tarif des produits (0,00 € ajouté)'
+                        : isCheaper
+                        ? `Moins cher : +${formatEuro(Math.abs(option.unitCost))} ajouté à votre marge par commande`
+                        : `Supplément ajouté : ${formatEuro(option.unitCost)} déduit par commande`}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="pl-8 sm:pl-4 sm:text-right shrink-0">
-                <span className="block text-xs text-slate-500">
-                  {isIncluded ? 'Comprise' : isCheaper ? 'Économie / cde' : 'Supplément / cde'}
-                </span>
-                <span
-                  className={`mt-0.5 block font-mono text-lg font-semibold tabular-nums ${
-                    isIncluded || isCheaper ? 'text-emerald-700' : 'text-slate-900'
-                  }`}
-                >
-                  {isIncluded
-                    ? '0,00 €'
-                    : isCheaper
-                    ? `-${formatEuro(Math.abs(option.unitCost))}`
-                    : `+${formatEuro(option.unitCost)}`}
-                </span>
-                {!isIncluded && (
-                  <span className="mt-0.5 block text-xs text-slate-500 tabular-nums">
-                    soit {isCheaper ? '+' : '-'}
-                    {formatEuro(estimatedDelta)} pour ~{sampleOrders} cdes
+                {demoMode ? (
+                  <span
+                    className={`inline-flex items-center rounded-lg px-3 py-1 text-xs font-semibold ${
+                      isIncluded || isCheaper
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {isIncluded ? 'Incluse' : isCheaper ? 'Option économique' : 'Option premium'}
                   </span>
+                ) : (
+                  <>
+                    <span className="block text-xs text-slate-500">
+                      {isIncluded ? 'Comprise' : isCheaper ? 'Économie / cde' : 'Supplément / cde'}
+                    </span>
+                    <span
+                      className={`mt-0.5 block font-mono text-lg font-semibold tabular-nums ${
+                        isIncluded || isCheaper ? 'text-emerald-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {isIncluded
+                        ? '0,00 €'
+                        : isCheaper
+                        ? `-${formatEuro(Math.abs(option.unitCost))}`
+                        : `+${formatEuro(option.unitCost)}`}
+                    </span>
+                    {!isIncluded && (
+                      <span className="mt-0.5 block text-xs text-slate-500 tabular-nums">
+                        soit {isCheaper ? '+' : '-'}
+                        {formatEuro(estimatedDelta)} pour ~{sampleOrders} cdes
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
             </button>
