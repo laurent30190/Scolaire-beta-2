@@ -1,6 +1,8 @@
 import type {
   ApePermissions,
   CatalogCategory,
+  CustomBackdropGuide,
+  MarginBreakdownConfig,
   PackagingOption,
   PhotographerPrivateSettings,
   ProductConfigItem,
@@ -11,7 +13,7 @@ import type {
 } from './types';
 
 export const PHOTOGRAPHER_CONFIG = {
-  brandName: 'Atelier Lumière',
+  brandName: 'Laurent Serres Photographe',
   studioSubtitle: 'Photographie scolaire & portraits de classe',
   contactEmail: 'lsphotopro30@gmail.com',
   contactPhone: '06 12 34 56 78',
@@ -25,33 +27,37 @@ export const PHOTOGRAPHER_CONFIG = {
   },
 };
 
+// Tarif de base = Rentrée (0 % remise) ; Hiver et Printemps = remise configurable
 export const DEFAULT_SEASONS: SeasonConfig[] = [
   {
     id: 'automne',
-    label: 'Automne',
-    priceTierLabel: 'Tarif haute saison',
+    label: 'Rentrée',
+    priceTierLabel: 'Tarif de base',
     description: 'De la rentrée scolaire aux vacances d’hiver',
     startMonthDay: '09-01',
     endMonthDay: '12-20',
-    multiplier: 1.15,
+    discountPercent: 0,
+    multiplier: 1.0,
   },
   {
     id: 'hiver',
-    label: 'Hiver',
-    priceTierLabel: 'Tarif basse saison',
+    label: 'Saison Hiver',
+    priceTierLabel: 'Remise -15 %',
     description: 'De la fin des vacances d’hiver à fin mars',
     startMonthDay: '01-05',
     endMonthDay: '03-31',
-    multiplier: 0.9,
+    discountPercent: 15,
+    multiplier: 0.85,
   },
   {
     id: 'printemps',
-    label: 'Printemps',
-    priceTierLabel: 'Tarif moyenne saison',
+    label: 'Saison Printemps',
+    priceTierLabel: 'Remise -10 %',
     description: 'De début avril à fin mai',
     startMonthDay: '04-01',
     endMonthDay: '05-31',
-    multiplier: 1.0,
+    discountPercent: 10,
+    multiplier: 0.9,
   },
 ];
 
@@ -59,6 +65,24 @@ export const DEFAULT_SUMMER_CLOSURE: SummerClosureConfig = {
   label: 'Pas de photo de classe de début juin à la rentrée',
   startMonthDay: '06-01',
   endMonthDay: '08-31',
+};
+
+export const DEFAULT_CUSTOM_BACKDROP_GUIDE: CustomBackdropGuide = {
+  enabled: true,
+  title: 'Je fais mon fond',
+  subtitle: 'Décor réalisé par l’école ou les élèves',
+  minWidthCm: '200',
+  minHeightCm: '220',
+  methodText:
+    'Utilisez une toile mate, un grand drap épais bien tendu ou du papier fresque épais (type kraft/Canson) fixé bien à plat sur un mur ou un support stable.',
+  tipsText:
+    'Évitez les bâches plastifiées ou peintures brillantes qui créent des reflets au flash. Gardez une zone centrale dégagée à hauteur des visages.',
+};
+
+export const DEFAULT_MARGIN_BREAKDOWN: MarginBreakdownConfig = {
+  taxPercent: 20,
+  productionCostPercent: 28,
+  note: 'La part photographe inclut la TVA, le coût de fabrication des tirages et objets en laboratoire professionnel, le déplacement et l’installation du studio dans votre école.',
 };
 
 export const DEFAULT_APE_PERMISSIONS: ApePermissions = {
@@ -360,6 +384,8 @@ export const DEFAULT_STUDIO_SETTINGS: StudioCatalogSettings = {
   bookedDates: [],
   seasons: DEFAULT_SEASONS,
   summerClosure: DEFAULT_SUMMER_CLOSURE,
+  customBackdropGuide: DEFAULT_CUSTOM_BACKDROP_GUIDE,
+  marginBreakdown: DEFAULT_MARGIN_BREAKDOWN,
 };
 
 export const DEFAULT_PRIVATE_SETTINGS: PhotographerPrivateSettings = {
