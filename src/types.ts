@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type StepNumber = 1 | 2 | 3 | 4;
+export type StepNumber = 1 | 2 | 3 | 4 | 5;
 
 export type SiblingOption = 'oui' | 'non';
 
@@ -14,7 +14,7 @@ export interface SeasonConfig {
   startMonthDay: string; // ex: "09-01"
   endMonthDay: string;   // ex: "12-20"
   multiplier: number;    // ex: 1.00 pour Rentrée, 0.85 pour -15 %
-  discountPercent?: number; // ex: 0 pour Rentrée, 10 ou 15 pour remise
+  discountPercent?: number;
 }
 
 export interface SummerClosureConfig {
@@ -85,6 +85,7 @@ export interface ProductConfigItem {
   recommendedPrice: number;
   netPrice: number;
   defaultIncluded: boolean;
+  imageUrl?: string;
 }
 
 export interface ConfiguredProduct extends ProductConfigItem {
