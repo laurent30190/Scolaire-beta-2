@@ -1,69 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  CalendarRange,
   Check,
   Download,
   Eye,
-  FileDown,
   FileText,
   ImagePlus,
   Lock,
-  Mail,
   Palette,
   Paperclip,
-  PieChart,
   Plus,
   Save,
   Send,
   Trash2,
-  Upload,
   Users,
   X,
 } from 'lucide-react';
-import {
-  CATALOG_CATEGORIES,
-  DEFAULT_APE_PERMISSIONS,
-  DEFAULT_CUSTOM_BACKDROP_GUIDE,
-  DEFAULT_MARGIN_BREAKDOWN,
-  DEFAULT_SEASONS,
-  DEFAULT_SUMMER_CLOSURE,
-} from '../config';
+import { DEFAULT_APE_PERMISSIONS, DEFAULT_CUSTOM_BACKDROP_GUIDE } from '../config';
 import {
   createAuthorizedSchool,
   deleteAuthorizedSchool,
-  exportFullBackupData,
-  restoreFullBackupData,
-  savePrivateSettings,
   saveStudioSettings,
   sendImmutableMessage,
   subscribeToPdfDispatches,
   subscribeToSchoolMessages,
-  unlockPhotographerWithCode,
   updateAuthorizedSchool,
-  type FullBackupPayload,
 } from '../services/firestoreService';
 import type {
   ApePermissions,
   AuthorizedSchool,
-  CatalogCategoryId,
   CustomBackdropGuide,
   InvisiblePdfDispatch,
-  MarginBreakdownConfig,
   MessageAttachment,
   PackagingOption,
   PhotographerPrivateSettings,
   ProductConfigItem,
   SchoolMessage,
-  SeasonConfig,
   StudioBackdrop,
   StudioCatalogSettings,
-  SummerClosureConfig,
 } from '../types';
 import { formatEuro } from '../utils/formatters';
 import { compressImageToDataUrl, fileToMessageAttachment } from '../utils/imageHelper';
-import { downloadSummaryPdf } from '../utils/pdfGenerator';
-import { getSeasonDiscountPercent } from '../utils/seasons';
+import AdminCatalogTab from './AdminCatalogTab';
+import AdminSettingsTab from './AdminSettingsTab';
 
 type ConfigTab = 'schools' | 'catalog' | 'packaging' | 'backdrops' | 'messages' | 'settings';
 
@@ -71,6 +50,7 @@ interface ConfigurationPanelProps {
   studioSettings: StudioCatalogSettings;
   privateSettings: PhotographerPrivateSettings;
   schools: AuthorizedSchool[];
+  productImages?: Record<string, string>;
   adminSessionToken: string | null;
   onClose: () => void;
   onPreviewSchool: (school: AuthorizedSchool) => void;
@@ -110,6 +90,7 @@ export default function ConfigurationPanel({
   studioSettings,
   privateSettings,
   schools,
+  productImages = {},
   adminSessionToken,
   onClose,
   onPreviewSchool,
@@ -124,35 +105,9 @@ export default function ConfigurationPanel({
     studioSettings.packagingOptions
   );
   const [draftBackdrops, setDraftBackdrops] = useState<StudioBackdrop[]>(studioSettings.backdrops);
-  const [draftBookedDates, setDraftBookedDates] = useState<string[]>(studioSettings.bookedDates);
-  const [draftSeasons, setDraftSeasons] = useState<SeasonConfig[]>(
-    studioSettings.seasons ?? DEFAULT_SEASONS
-  );
-  const [draftSummer, setDraftSummer] = useState<SummerClosureConfig>(
-    studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE
-  );
   const [draftCustomBackdrop, setDraftCustomBackdrop] = useState<CustomBackdropGuide>(
     studioSettings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE
   );
-  const [draftMarginBreakdown, setDraftMarginBreakdown] = useState<MarginBreakdownConfig>(
-    studioSettings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN
-  );
-  const [newBlockedDate, setNewBlockedDate] = useState('');
-
-  const [draftBrandName, setDraftBrandName] = useState(studioSettings.brandName);
-  const [draftSubtitle, setDraftSubtitle] = useState(studioSettings.studioSubtitle);
-  const [draftPhone, setDraftPhone] = useState(studioSettings.contactPhone);
-  const [draftNotifyEmail, setDraftNotifyEmail] = useState(privateSettings.notificationEmail);
-  const [draftEmailjsService, setDraftEmailjsService] = useState(
-    privateSettings.emailjsServiceId || ''
-  );
-  const [draftEmailjsTemplate, setDraftEmailjsTemplate] = useState(
-    privateSettings.emailjsTemplateId || ''
-  );
-  const [draftEmailjsKey, setDraftEmailjsKey] = useState(privateSettings.emailjsPublicKey || '');
-
-  const [currentCode, setCurrentCode] = useState('');
-  const [newAdminCode, setNewAdminCode] = useState('');
 
   const [newSchool, setNewSchool] = useState({
     schoolName: '',
@@ -170,20 +125,6 @@ export default function ConfigurationPanel({
   });
   const [editingApeSchool, setEditingApeSchool] = useState<AuthorizedSchool | null>(null);
   const [confirmDeleteSchoolId, setConfirmDeleteSchoolId] = useState<string | null>(null);
-
-  const [newProd, setNewProd] = useState<{
-    categoryId: CatalogCategoryId;
-    name: string;
-    description: string;
-    netPrice: string;
-    recommendedPrice: string;
-  }>({
-    categoryId: 'packs',
-    name: '',
-    description: '',
-    netPrice: '6.00',
-    recommendedPrice: '10.00',
-  });
 
   const [newPack, setNewPack] = useState({
     name: '',
@@ -209,28 +150,13 @@ export default function ConfigurationPanel({
   const [pdfDispatches, setPdfDispatches] = useState<InvisiblePdfDispatch[]>([]);
 
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
-  const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDraftProducts(studioSettings.products);
     setDraftPackaging(studioSettings.packagingOptions);
     setDraftBackdrops(studioSettings.backdrops);
-    setDraftBookedDates(studioSettings.bookedDates);
-    setDraftSeasons(studioSettings.seasons ?? DEFAULT_SEASONS);
-    setDraftSummer(studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE);
     setDraftCustomBackdrop(studioSettings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE);
-    setDraftMarginBreakdown(studioSettings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN);
-    setDraftBrandName(studioSettings.brandName);
-    setDraftSubtitle(studioSettings.studioSubtitle);
-    setDraftPhone(studioSettings.contactPhone);
   }, [studioSettings]);
-
-  useEffect(() => {
-    setDraftNotifyEmail(privateSettings.notificationEmail);
-    setDraftEmailjsService(privateSettings.emailjsServiceId || '');
-    setDraftEmailjsTemplate(privateSettings.emailjsTemplateId || '');
-    setDraftEmailjsKey(privateSettings.emailjsPublicKey || '');
-  }, [privateSettings]);
 
   useEffect(() => {
     if (!selectedSchoolIdForChat && schools.length > 0) {
@@ -269,18 +195,18 @@ export default function ConfigurationPanel({
     setErrorMsg('');
     try {
       await saveStudioSettings({
-        brandName: overrides?.brandName ?? draftBrandName,
-        studioSubtitle: overrides?.studioSubtitle ?? draftSubtitle,
-        contactPhone: overrides?.contactPhone ?? draftPhone,
+        brandName: studioSettings.brandName,
+        studioSubtitle: studioSettings.studioSubtitle,
+        contactPhone: studioSettings.contactPhone,
         defaultNetRatio: studioSettings.defaultNetRatio,
         products: overrides?.products ?? draftProducts,
         packagingOptions: overrides?.packagingOptions ?? draftPackaging,
         backdrops: overrides?.backdrops ?? draftBackdrops,
-        bookedDates: overrides?.bookedDates ?? draftBookedDates,
-        seasons: overrides?.seasons ?? draftSeasons,
-        summerClosure: overrides?.summerClosure ?? draftSummer,
+        bookedDates: studioSettings.bookedDates,
+        seasons: studioSettings.seasons,
+        summerClosure: studioSettings.summerClosure,
         customBackdropGuide: overrides?.customBackdropGuide ?? draftCustomBackdrop,
-        marginBreakdown: overrides?.marginBreakdown ?? draftMarginBreakdown,
+        marginBreakdown: studioSettings.marginBreakdown,
       });
       flashSuccess('Configuration enregistrée.');
     } catch (err) {
@@ -345,10 +271,7 @@ export default function ConfigurationPanel({
         ? (editingApeSchool.apeCode || '').trim() ||
           generateSchoolCode(editingApeSchool.schoolName, 'APE')
         : '';
-      await updateAuthorizedSchool(
-        { ...editingApeSchool, apeCode: cleanApeCode },
-        prevSchool
-      );
+      await updateAuthorizedSchool({ ...editingApeSchool, apeCode: cleanApeCode }, prevSchool);
       setEditingApeSchool(null);
       flashSuccess('Réglages APE enregistrés.');
     } catch (err) {
@@ -375,33 +298,6 @@ export default function ConfigurationPanel({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la suppression.');
     }
-  };
-
-  const handleAddProduct = () => {
-    if (!newProd.name.trim()) return;
-    const net = Math.max(0, Number.parseFloat(newProd.netPrice.replace(',', '.')) || 0);
-    const rec = Math.max(net, Number.parseFloat(newProd.recommendedPrice.replace(',', '.')) || net);
-    const nextList: ProductConfigItem[] = [
-      ...draftProducts,
-      {
-        id: `prod-${Date.now().toString(36)}`,
-        categoryId: newProd.categoryId,
-        name: newProd.name.trim(),
-        description: newProd.description.trim(),
-        netPrice: Math.round(net * 100) / 100,
-        recommendedPrice: Math.round(rec * 100) / 100,
-        defaultIncluded: true,
-      },
-    ];
-    setDraftProducts(nextList);
-    setNewProd({
-      categoryId: newProd.categoryId,
-      name: '',
-      description: '',
-      netPrice: '6.00',
-      recommendedPrice: '10.00',
-    });
-    void persistStudio({ products: nextList });
   };
 
   const formatPackagingImpact = (val: number) => {
@@ -433,7 +329,6 @@ export default function ConfigurationPanel({
     void persistStudio({ packagingOptions: nextList });
   };
 
-  // Import d'une image de fond directement depuis l'ordinateur
   const handleUploadNewBackdropImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -459,7 +354,7 @@ export default function ConfigurationPanel({
       const next = [...draftBackdrops];
       next[idx] = { ...next[idx], imageUrl: dataUrl };
       setDraftBackdrops(next);
-      flashSuccess('Image chargée ! Cliquez sur « Enregistrer » pour valider.');
+      flashSuccess('Image chargée ! Cliquez sur « Enregistrer ».');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Impossible d'importer l'image.");
     }
@@ -527,7 +422,7 @@ export default function ConfigurationPanel({
       await sendImmutableMessage({
         school,
         senderRole: 'photographer',
-        senderName: draftBrandName || 'Photographe',
+        senderName: studioSettings.brandName || 'Photographe',
         body: chatReply.trim(),
         attachment: chatAttachment,
         messageType: 'chat',
@@ -538,136 +433,6 @@ export default function ConfigurationPanel({
       setErrorMsg(err instanceof Error ? err.message : "Impossible d'envoyer le message.");
     } finally {
       setSendingReply(false);
-    }
-  };
-
-  const handleSaveAllSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setErrorMsg('');
-    try {
-      await saveStudioSettings({
-        brandName: draftBrandName,
-        studioSubtitle: draftSubtitle,
-        contactPhone: draftPhone,
-        defaultNetRatio: studioSettings.defaultNetRatio,
-        products: draftProducts,
-        packagingOptions: draftPackaging,
-        backdrops: draftBackdrops,
-        bookedDates: draftBookedDates,
-        seasons: draftSeasons,
-        summerClosure: draftSummer,
-        customBackdropGuide: draftCustomBackdrop,
-        marginBreakdown: draftMarginBreakdown,
-      });
-
-      await savePrivateSettings(
-        {
-          notificationEmail: draftNotifyEmail,
-          googleCalendarId: privateSettings.googleCalendarId,
-          googleCalendarUseDemo: privateSettings.googleCalendarUseDemo,
-          adminCode: privateSettings.adminCode || 'Lauser-2030',
-          emailjsServiceId: draftEmailjsService,
-          emailjsTemplateId: draftEmailjsTemplate,
-          emailjsPublicKey: draftEmailjsKey,
-        },
-        adminSessionToken
-      );
-      flashSuccess('Tous vos paramètres ont été enregistrés.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleChangeAdminCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const expected = (privateSettings.adminCode || 'Lauser-2030').trim();
-    if (currentCode.trim() !== expected) {
-      setErrorMsg('Le code actuel est incorrect.');
-      return;
-    }
-    if (newAdminCode.trim().length < 4) {
-      setErrorMsg('Le nouveau code doit contenir au moins 4 caractères.');
-      return;
-    }
-
-    setSaving(true);
-    setErrorMsg('');
-    try {
-      await savePrivateSettings(
-        {
-          notificationEmail: draftNotifyEmail,
-          googleCalendarId: privateSettings.googleCalendarId,
-          googleCalendarUseDemo: privateSettings.googleCalendarUseDemo,
-          adminCode: newAdminCode.trim(),
-          emailjsServiceId: draftEmailjsService,
-          emailjsTemplateId: draftEmailjsTemplate,
-          emailjsPublicKey: draftEmailjsKey,
-        },
-        adminSessionToken
-      );
-      await unlockPhotographerWithCode(newAdminCode.trim());
-      setCurrentCode('');
-      setNewAdminCode('');
-      flashSuccess('Votre nouveau code photographe est actif.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Impossible de modifier le code.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Télécharger une sauvegarde complète sur le PC
-  const handleDownloadFullBackup = async () => {
-    setSaving(true);
-    setErrorMsg('');
-    try {
-      const backup = await exportFullBackupData();
-      const blob = new Blob([JSON.stringify(backup, null, 2)], {
-        type: 'application/json;charset=utf-8',
-      });
-      const url = URL.createObjectURL(blob);
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `sauvegarde-configurateur-${dateStr}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      flashSuccess('Sauvegarde complète téléchargée sur votre ordinateur.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Impossible de créer la sauvegarde.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Restaurer depuis un fichier de sauvegarde
-  const handleRestoreFromFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (
-      !window.confirm(
-        'Voulez-vous restaurer cette sauvegarde ? Cela mettra à jour vos écoles, prix, fonds et paramètres.'
-      )
-    ) {
-      return;
-    }
-    setSaving(true);
-    setErrorMsg('');
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as FullBackupPayload;
-      await restoreFullBackupData(parsed);
-      flashSuccess('Sauvegarde restaurée avec succès !');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Fichier de sauvegarde invalide.');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -723,7 +488,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* TAB 1 : ÉCOLES & APE */}
       {activeTab === 'schools' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -740,36 +504,36 @@ export default function ConfigurationPanel({
                   placeholder="Nom de l’école *"
                   value={newSchool.schoolName}
                   onChange={(e) => setNewSchool({ ...newSchool, schoolName: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="email"
                   required
-                  placeholder="Email de l’école (notifications) *"
+                  placeholder="Email de l’école *"
                   value={newSchool.authorizedEmail}
                   onChange={(e) => setNewSchool({ ...newSchool, authorizedEmail: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="text"
                   placeholder="Ville"
                   value={newSchool.city}
                   onChange={(e) => setNewSchool({ ...newSchool, city: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="text"
                   placeholder="Directeur / Directrice (ou APE)"
                   value={newSchool.contactName}
                   onChange={(e) => setNewSchool({ ...newSchool, contactName: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="tel"
                   placeholder="Téléphone"
                   value={newSchool.phone}
                   onChange={(e) => setNewSchool({ ...newSchool, phone: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="number"
@@ -777,7 +541,7 @@ export default function ConfigurationPanel({
                   placeholder="Nb. classes"
                   value={newSchool.classCount}
                   onChange={(e) => setNewSchool({ ...newSchool, classCount: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="number"
@@ -785,14 +549,14 @@ export default function ConfigurationPanel({
                   placeholder="Nb. élèves estimé"
                   value={newSchool.studentCount}
                   onChange={(e) => setNewSchool({ ...newSchool, studentCount: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
                 <input
                   type="text"
                   placeholder="Code école unique (auto si vide)"
                   value={newSchool.accessCode}
                   onChange={(e) => setNewSchool({ ...newSchool, accessCode: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase text-slate-900 placeholder:font-sans placeholder:normal-case focus:border-[#1E3A8A] focus:outline-none"
+                  className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase placeholder:font-sans placeholder:normal-case"
                 />
               </div>
 
@@ -816,45 +580,39 @@ export default function ConfigurationPanel({
                         placeholder="Code d’accès APE (auto si vide)"
                         value={newSchool.apeCode}
                         onChange={(e) => setNewSchool({ ...newSchool, apeCode: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm uppercase text-slate-900 placeholder:font-sans placeholder:normal-case"
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm uppercase placeholder:font-sans placeholder:normal-case"
                       />
                       <input
                         type="email"
-                        placeholder="Email APE (optionnel, pour notifications)"
+                        placeholder="Email APE (optionnel)"
                         value={newSchool.apeEmail}
                         onChange={(e) => setNewSchool({ ...newSchool, apeEmail: e.target.value })}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                       />
                     </div>
-
-                    <div>
-                      <p className="text-xs font-semibold text-slate-700 mb-2">
-                        Ce que l’APE a le droit de voir / faire :
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {APE_PERMISSION_LABELS.map((perm) => (
-                          <label
-                            key={perm.key}
-                            className="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-700 cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={newSchool.apePermissions[perm.key]}
-                              onChange={(e) =>
-                                setNewSchool({
-                                  ...newSchool,
-                                  apePermissions: {
-                                    ...newSchool.apePermissions,
-                                    [perm.key]: e.target.checked,
-                                  },
-                                })
-                              }
-                              className="h-3.5 w-3.5 accent-[#1E3A8A]"
-                            />
-                            <span>{perm.label}</span>
-                          </label>
-                        ))}
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {APE_PERMISSION_LABELS.map((perm) => (
+                        <label
+                          key={perm.key}
+                          className="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-700 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={newSchool.apePermissions[perm.key]}
+                            onChange={(e) =>
+                              setNewSchool({
+                                ...newSchool,
+                                apePermissions: {
+                                  ...newSchool.apePermissions,
+                                  [perm.key]: e.target.checked,
+                                },
+                              })
+                            }
+                            className="h-3.5 w-3.5 accent-[#1E3A8A]"
+                          />
+                          <span>{perm.label}</span>
+                        </label>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -1036,7 +794,6 @@ export default function ConfigurationPanel({
                         className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                       />
                     </div>
-
                     <div className="space-y-2">
                       <p className="text-xs font-semibold text-slate-700">Droits de l’APE :</p>
                       {APE_PERMISSION_LABELS.map((perm) => (
@@ -1087,178 +844,27 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* TAB 2 : CATALOGUE */}
       {activeTab === 'catalog' && (
-        <div className="space-y-6">
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-base font-bold text-[#1E3A8A]">Ajouter un produit au catalogue</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Prix de base pour la Rentrée (0 % remise). Les remises Hiver et Printemps s’appliquent
-              automatiquement dessus.
-            </p>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              <select
-                value={newProd.categoryId}
-                onChange={(e) =>
-                  setNewProd({ ...newProd, categoryId: e.target.value as CatalogCategoryId })
-                }
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
-              >
-                {CATALOG_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="Nom du produit"
-                value={newProd.name}
-                onChange={(e) => setNewProd({ ...newProd, name: e.target.value })}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Description"
-                value={newProd.description}
-                onChange={(e) => setNewProd({ ...newProd, description: e.target.value })}
-                className="sm:col-span-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                step="0.10"
-                min={0}
-                placeholder="Net (€)"
-                value={newProd.netPrice}
-                onChange={(e) => setNewProd({ ...newProd, netPrice: e.target.value })}
-                className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm"
-              />
-              <input
-                type="number"
-                step="0.10"
-                min={0}
-                placeholder="Conseillé (€)"
-                value={newProd.recommendedPrice}
-                onChange={(e) => setNewProd({ ...newProd, recommendedPrice: e.target.value })}
-                className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div className="mt-3 flex justify-end">
-              <button
-                type="button"
-                onClick={handleAddProduct}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Ajouter le produit
-              </button>
-            </div>
-          </section>
-
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-6 py-4">
-              <h2 className="text-base font-bold text-[#1E3A8A]">
-                Produits &amp; tarifs de base ({draftProducts.length})
-              </h2>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => persistStudio()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
-              >
-                <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                Enregistrer les prix
-              </button>
-            </div>
-
-            <div className="divide-y divide-slate-100">
-              {draftProducts.map((prod, idx) => (
-                <div
-                  key={prod.id}
-                  className="grid grid-cols-1 md:grid-cols-12 items-center gap-3 px-6 py-3.5"
-                >
-                  <div className="md:col-span-3">
-                    <input
-                      type="text"
-                      value={prod.name}
-                      onChange={(e) => {
-                        const next = [...draftProducts];
-                        next[idx] = { ...prod, name: e.target.value };
-                        setDraftProducts(next);
-                      }}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-semibold"
-                    />
-                  </div>
-                  <div className="md:col-span-4">
-                    <input
-                      type="text"
-                      value={prod.description}
-                      onChange={(e) => {
-                        const next = [...draftProducts];
-                        next[idx] = { ...prod, description: e.target.value };
-                        setDraftProducts(next);
-                      }}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="block text-[10px] text-slate-500">Net photo (€)</label>
-                    <input
-                      type="number"
-                      step="0.10"
-                      min={0}
-                      value={prod.netPrice}
-                      onChange={(e) => {
-                        const val = Math.max(0, Number.parseFloat(e.target.value) || 0);
-                        const next = [...draftProducts];
-                        next[idx] = { ...prod, netPrice: Math.round(val * 100) / 100 };
-                        setDraftProducts(next);
-                      }}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-sm"
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="block text-[10px] text-slate-500">Conseillé (€)</label>
-                    <input
-                      type="number"
-                      step="0.10"
-                      min={prod.netPrice}
-                      value={prod.recommendedPrice}
-                      onChange={(e) => {
-                        const val = Math.max(prod.netPrice, Number.parseFloat(e.target.value) || 0);
-                        const next = [...draftProducts];
-                        next[idx] = { ...prod, recommendedPrice: Math.round(val * 100) / 100 };
-                        setDraftProducts(next);
-                      }}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-sm text-[#1E3A8A]"
-                    />
-                  </div>
-                  <div className="md:col-span-1 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setDraftProducts(draftProducts.filter((item) => item.id !== prod.id))}
-                      className="rounded-lg border border-slate-200 p-2 text-slate-400 hover:text-red-700"
-                      aria-label={`Supprimer ${prod.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
+        <AdminCatalogTab
+          draftProducts={draftProducts}
+          setDraftProducts={setDraftProducts}
+          productImages={productImages}
+          saving={saving}
+          onPersistProducts={async (next) => {
+            await persistStudio({ products: next });
+          }}
+          onSuccess={flashSuccess}
+          onError={setErrorMsg}
+        />
       )}
 
-      {/* TAB 3 : CONDITIONNEMENTS */}
       {activeTab === 'packaging' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-base font-bold text-[#1E3A8A]">Ajouter un conditionnement</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Mettez <strong>0.00</strong> pour inclus (Pochette Éco simple), un nombre positif (ex.{' '}
-              <strong>0.35</strong>) pour supplément, ou négatif (ex. <strong>-0.40</strong>) pour
-              moins cher.
+              Mettez <strong>0.00</strong> pour inclus (Pochette Éco simple), positif pour
+              supplément, ou négatif (ex. <strong>-0.40</strong>) pour moins cher.
             </p>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <input
@@ -1391,7 +997,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* TAB 4 : FONDS PHOTO (IMPORT PC + GUIDE "JE FAIS MON FOND") */}
       {activeTab === 'backdrops' && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1541,7 +1146,6 @@ export default function ConfigurationPanel({
             </div>
           </section>
 
-          {/* Réglages de l'option "Je fais mon fond" */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1637,7 +1241,6 @@ export default function ConfigurationPanel({
         </div>
       )}
 
-      {/* TAB 5 : MESSAGERIE AVEC PIÈCES JOINTES */}
       {activeTab === 'messages' && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="border-b border-slate-100 px-6 py-4">
@@ -1814,494 +1417,22 @@ export default function ConfigurationPanel({
         </section>
       )}
 
-      {/* TAB 6 : SAISONS (REMISE), TAXES/COÛTS, E-MAIL INSTANTANÉ & SAUVEGARDE PC */}
       {activeTab === 'settings' && (
-        <div className="space-y-6">
-          <form
-            onSubmit={handleSaveAllSettings}
-            className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6"
-          >
-            {/* 3 Saisons avec remise sur le prix de base (Rentrée) */}
-            <div className="space-y-4">
-              <div>
-                <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-                  <CalendarRange className="h-4 w-4" aria-hidden="true" />
-                  3 Périodes &amp; Remises sur le tarif de base
-                </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  La <strong>Rentrée</strong> est au prix de base (0 % remise). Réglez la remise en
-                  % pour <strong>Saison Hiver</strong> et <strong>Saison Printemps</strong>.
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                {draftSeasons.map((season, idx) => {
-                  const discount = getSeasonDiscountPercent(season);
-                  return (
-                    <div
-                      key={season.id}
-                      className="grid grid-cols-1 sm:grid-cols-12 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3"
-                    >
-                      <div className="sm:col-span-4">
-                        <p className="text-sm font-bold text-[#1E3A8A]">{season.label}</p>
-                        <p className="text-xs text-slate-500">{season.description}</p>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[10px] text-slate-500">Début (MM-JJ)</label>
-                        <input
-                          type="text"
-                          value={season.startMonthDay}
-                          onChange={(e) => {
-                            const next = [...draftSeasons];
-                            next[idx] = { ...season, startMonthDay: e.target.value };
-                            setDraftSeasons(next);
-                          }}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[10px] text-slate-500">Fin (MM-JJ)</label>
-                        <input
-                          type="text"
-                          value={season.endMonthDay}
-                          onChange={(e) => {
-                            const next = [...draftSeasons];
-                            next[idx] = { ...season, endMonthDay: e.target.value };
-                            setDraftSeasons(next);
-                          }}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[10px] text-slate-500">Remise (%)</label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={70}
-                          step="1"
-                          value={discount}
-                          onChange={(e) => {
-                            const nextDisc = Math.max(0, Math.min(70, Number(e.target.value) || 0));
-                            const next = [...draftSeasons];
-                            next[idx] = {
-                              ...season,
-                              discountPercent: nextDisc,
-                              multiplier: Math.max(0.3, Math.round((1 - nextDisc / 100) * 100) / 100),
-                              priceTierLabel:
-                                nextDisc === 0 ? 'Tarif de base' : `Remise -${nextDisc} %`,
-                            };
-                            setDraftSeasons(next);
-                          }}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-[#1E3A8A]"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-                <div>
-                  <label className="block text-[10px] text-slate-500">
-                    Fermeture été début (MM-JJ)
-                  </label>
-                  <input
-                    type="text"
-                    value={draftSummer.startMonthDay}
-                    onChange={(e) =>
-                      setDraftSummer({ ...draftSummer, startMonthDay: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-slate-500">
-                    Fermeture été fin (MM-JJ)
-                  </label>
-                  <input
-                    type="text"
-                    value={draftSummer.endMonthDay}
-                    onChange={(e) =>
-                      setDraftSummer({ ...draftSummer, endMonthDay: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Marge moyenne de l'école : Taxes & Coûts de production */}
-            <div className="pt-5 border-t border-slate-100 space-y-4">
-              <div>
-                <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-                  <PieChart className="h-4 w-4" aria-hidden="true" />
-                  Précisions sur les taxes &amp; coûts de production (affichés à l’étape 4)
-                </h2>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Taxes &amp; TVA (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={60}
-                    value={draftMarginBreakdown.taxPercent}
-                    onChange={(e) =>
-                      setDraftMarginBreakdown({
-                        ...draftMarginBreakdown,
-                        taxPercent: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Coût de production / labo (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={80}
-                    value={draftMarginBreakdown.productionCostPercent}
-                    onChange={(e) =>
-                      setDraftMarginBreakdown({
-                        ...draftMarginBreakdown,
-                        productionCostPercent: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Explication des charges &amp; coûts incluse dans la Part Photographe
-                </label>
-                <textarea
-                  rows={2}
-                  value={draftMarginBreakdown.note}
-                  onChange={(e) =>
-                    setDraftMarginBreakdown({ ...draftMarginBreakdown, note: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            {/* Notification par e-mail instantanée */}
-            <div className="pt-5 border-t border-slate-100 space-y-4">
-              <div>
-                <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-                  <Mail className="h-4 w-4" aria-hidden="true" />
-                  Notification par e-mail instantanée
-                </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Recevez instantanément un e-mail lorsqu’une école vous écrit ou valide sa séance,
-                  et prévenez l’école quand vous lui répondez.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Votre e-mail de réception
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={draftNotifyEmail}
-                    onChange={(e) => setDraftNotifyEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Identifiant de service d’envoi
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="ex : service_xxxxxx"
-                    value={draftEmailjsService}
-                    onChange={(e) => setDraftEmailjsService(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Identifiant du modèle e-mail
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="ex : template_xxxxxx"
-                    value={draftEmailjsTemplate}
-                    onChange={(e) => setDraftEmailjsTemplate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Clé publique d’envoi
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="ex : user_xxxxxxxx"
-                    value={draftEmailjsKey}
-                    onChange={(e) => setDraftEmailjsKey(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Nom du studio (appliqué partout) */}
-            <div className="pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Nom du studio (utilisé partout comme nom du site)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={draftBrandName}
-                  onChange={(e) => setDraftBrandName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Sous-titre
-                </label>
-                <input
-                  type="text"
-                  value={draftSubtitle}
-                  onChange={(e) => setDraftSubtitle(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Téléphone
-                </label>
-                <input
-                  type="tel"
-                  value={draftPhone}
-                  onChange={(e) => setDraftPhone(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            {/* Dates bloquées */}
-            <div className="pt-4 border-t border-slate-100">
-              <p className="text-xs font-semibold text-slate-700 mb-2">
-                Bloquer manuellement des dates déjà prises :
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  value={newBlockedDate}
-                  onChange={(e) => setNewBlockedDate(e.target.value)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newBlockedDate || draftBookedDates.includes(newBlockedDate)) return;
-                    setDraftBookedDates([...draftBookedDates, newBlockedDate].sort());
-                    setNewBlockedDate('');
-                  }}
-                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Bloquer cette date
-                </button>
-              </div>
-              {draftBookedDates.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {draftBookedDates.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setDraftBookedDates(draftBookedDates.filter((x) => x !== d))}
-                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 font-mono text-xs text-red-800"
-                    >
-                      {d} ×
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400"
-              >
-                <Save className="h-4 w-4" aria-hidden="true" />
-                Enregistrer tous les paramètres
-              </button>
-            </div>
-          </form>
-
-          {/* SAUVEGARDE & RESTAURATION COMPLÈTE SUR L'ORDINATEUR */}
-          <section className="rounded-2xl border border-blue-200 bg-blue-50/30 p-6 space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-[#1E3A8A]">
-                Sauvegarde complète sur votre ordinateur
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Téléchargez un fichier unique contenant toutes vos écoles, produits, prix, fonds,
-                messages et paramètres pour pouvoir réinstaller votre site à l’identique à tout
-                moment.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleDownloadFullBackup}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-950"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Télécharger la sauvegarde complète (.json)
-              </button>
-
-              <input
-                ref={restoreInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleRestoreFromFile}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => restoreInputRef.current?.click()}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#1E3A8A] bg-white px-4 py-2.5 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-50"
-              >
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                Restaurer depuis une sauvegarde
-              </button>
-            </div>
-          </section>
-
-          {/* Archives PDF */}
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-base font-bold text-[#1E3A8A]">
-                Récapitulatifs PDF reçus ({pdfDispatches.length})
-              </h2>
-            </div>
-
-            {pdfDispatches.length === 0 ? (
-              <p className="p-6 text-center text-sm text-slate-500">
-                Aucune validation reçue pour le moment.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {pdfDispatches.map((dispatch) => {
-                  const school = schools.find((s) => s.id === dispatch.schoolId);
-                  return (
-                    <div
-                      key={dispatch.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900">
-                          {dispatch.schoolName}{' '}
-                          <span className="font-mono text-xs font-medium text-[#1E3A8A]">
-                            · {dispatch.reference}
-                          </span>
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                          Dates : {dispatch.selectedDates.join(', ') || '—'} ·{' '}
-                          {dispatch.packagingName} · {dispatch.catalogSummary.length} produits
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadSummaryPdf({
-                            reference: dispatch.reference,
-                            brandName: draftBrandName,
-                            schoolName: dispatch.schoolName,
-                            city: school?.city,
-                            contactName: school?.contactName,
-                            authorizedEmail: school?.authorizedEmail,
-                            phone: school?.phone,
-                            classCount: school?.classCount,
-                            studentCount: school?.studentCount,
-                            selectedDates: dispatch.selectedDates,
-                            backdropName: dispatch.backdropName,
-                            packagingName: dispatch.packagingName,
-                            packagingUnitCost: dispatch.packagingUnitCost,
-                            siblings: dispatch.siblings,
-                            accessHours: dispatch.accessHours,
-                            notes: dispatch.notes,
-                            catalogSummary: dispatch.catalogSummary,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50"
-                      >
-                        <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        Télécharger PDF
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Code secret photographe */}
-          <form
-            onSubmit={handleChangeAdminCode}
-            className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
-          >
-            <div>
-              <h2 className="text-base font-bold text-[#1E3A8A]">
-                Modifier votre code secret photographe
-              </h2>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <input
-                type="password"
-                required
-                minLength={4}
-                placeholder="Code actuel"
-                value={currentCode}
-                onChange={(e) => setCurrentCode(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-              />
-              <input
-                type="password"
-                required
-                minLength={4}
-                maxLength={32}
-                placeholder="Nouveau code (4 caractères min.)"
-                value={newAdminCode}
-                onChange={(e) => setNewAdminCode(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-              />
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-xl border border-[#1E3A8A] px-4 py-2 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-50/50"
-              >
-                Mettre à jour le code secret
-              </button>
-            </div>
-          </form>
-        </div>
+        <AdminSettingsTab
+          studioSettings={studioSettings}
+          privateSettings={privateSettings}
+          schools={schools}
+          adminSessionToken={adminSessionToken}
+          draftProducts={draftProducts}
+          draftPackaging={draftPackaging}
+          draftBackdrops={draftBackdrops}
+          draftCustomBackdrop={draftCustomBackdrop}
+          pdfDispatches={pdfDispatches}
+          saving={saving}
+          setSaving={setSaving}
+          onSuccess={flashSuccess}
+          onError={setErrorMsg}
+        />
       )}
     </div>
   );
