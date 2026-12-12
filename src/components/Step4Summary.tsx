@@ -7,10 +7,9 @@ import {
   Loader2,
   Lock,
   MessageSquare,
-  PieChart,
   Send,
 } from 'lucide-react';
-import { CATALOG_CATEGORIES, DEFAULT_MARGIN_BREAKDOWN } from '../config';
+import { CATALOG_CATEGORIES } from '../config';
 import { validateConfigurationAndDispatchInvisibly } from '../services/firestoreService';
 import type {
   AuthorizedSchool,
@@ -70,44 +69,16 @@ export default function Step4Summary({
   onOpenMessaging,
   onValidated,
   activeSeason,
-  marginBreakdown = DEFAULT_MARGIN_BREAKDOWN,
   canViewPrices = true,
   canValidate = true,
   canViewMessages = true,
   demoMode = false,
 }: Step4SummaryProps) {
-  const [participationRate, setParticipationRate] = useState(75);
-  const [itemsPerOrder, setItemsPerOrder] = useState(1.4);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submittedRef, setSubmittedRef] = useState('');
 
   const activeProducts = products.filter((p) => p.included);
-  const parsedStudents = Number(activeSchool.studentCount);
-  const estimatedStudents =
-    Number.isFinite(parsedStudents) && parsedStudents > 0 ? parsedStudents : 150;
-  const estimatedOrders = Math.round((estimatedStudents * participationRate) / 100);
-
-  const avgSellingPrice =
-    activeProducts.length > 0
-      ? activeProducts.reduce((sum, p) => sum + p.schoolPrice, 0) / activeProducts.length
-      : 0;
-  const avgNetPrice =
-    activeProducts.length > 0
-      ? activeProducts.reduce((sum, p) => sum + p.netPrice, 0) / activeProducts.length
-      : 0;
-
-  const avgOrderTotal = avgSellingPrice * itemsPerOrder;
-  const packagingUnit = selectedPackaging?.unitCost ?? 0;
-  const avgOrderPhotographerShare = Math.max(0, avgNetPrice * itemsPerOrder + packagingUnit);
-  const avgOrderSchoolShare = Math.max(0, avgOrderTotal - avgOrderPhotographerShare);
-
-  const schoolSharePct =
-    avgOrderTotal > 0 ? Math.round((avgOrderSchoolShare / avgOrderTotal) * 100) : 0;
-  const photographerSharePct = Math.max(0, 100 - schoolSharePct);
-
-  const totalSchoolEstimated = estimatedOrders * avgOrderSchoolShare;
-  const packagingImpact = estimatedOrders * packagingUnit;
 
   const discountPct = activeSeason ? getSeasonDiscountPercent(activeSeason) : 0;
   const seasonLabelWithYear = activeSeason
@@ -275,8 +246,7 @@ export default function Step4Summary({
 
         {!demoMode && discountPct > 0 && (
           <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
-            Remise {seasonLabelWithYear} appliquée : -{discountPct} % sur la part photographe
-            (votre marge école augmente automatiquement !).
+            Remise {seasonLabelWithYear} appliquée : -{discountPct} % sur la part photographe.
           </div>
         )}
       </section>
@@ -496,123 +466,12 @@ export default function Step4Summary({
         </div>
       </section>
 
-      {canViewPrices && !demoMode && (
-        <section className="rounded-2xl border border-emerald-200/90 bg-white p-6 space-y-5 print-avoid-break print-clean-border">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
-            <div>
-              <h3 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-                <PieChart className="h-4 w-4" aria-hidden="true" />
-                Marge moyenne de l’école
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                Répartition sur une commande moyenne ({itemsPerOrder.toFixed(1)} article/famille) et
-                estimation pour {estimatedStudents} élèves ({participationRate} % de participation).
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-5 no-print">
-              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
-                <span>Participation</span>
-                <input
-                  type="range"
-                  min={30}
-                  max={95}
-                  step={5}
-                  value={participationRate}
-                  onChange={(e) => setParticipationRate(Number(e.target.value))}
-                  className="w-24 accent-[#1E3A8A]"
-                />
-                <span className="w-9 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums">
-                  {participationRate}%
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
-                <span>Articles / cde</span>
-                <input
-                  type="range"
-                  min={1}
-                  max={2.5}
-                  step={0.1}
-                  value={itemsPerOrder}
-                  onChange={(e) => setItemsPerOrder(Number(e.target.value))}
-                  className="w-24 accent-[#1E3A8A]"
-                />
-                <span className="w-7 text-right font-mono font-semibold text-[#1E3A8A] tabular-nums">
-                  {itemsPerOrder.toFixed(1)}
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <div className="flex justify-between text-xs font-semibold mb-2">
-              <span className="text-emerald-700">
-                Part École : {schoolSharePct} % ({formatEuro(avgOrderSchoolShare)} / commande)
-              </span>
-              <span className="text-[#1E3A8A]">
-                Part Photographe : {photographerSharePct} % ({formatEuro(avgOrderPhotographerShare)}{' '}
-                / commande)
-              </span>
-            </div>
-            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="bg-emerald-600 transition-all"
-                style={{ width: `${schoolSharePct}%` }}
-              />
-              <div
-                className="bg-[#1E3A8A] transition-all"
-                style={{ width: `${photographerSharePct}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-              <span className="block text-xs font-semibold text-emerald-800">
-                Part École estimée ({estimatedOrders} cdes)
-              </span>
-              <span className="mt-1 block font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                +{formatEuro(totalSchoolEstimated)}
-              </span>
-              <span className="mt-1 block text-[11px] text-emerald-800/80">
-                {packagingImpact === 0
-                  ? 'Conditionnement inclus'
-                  : packagingImpact < 0
-                  ? `Inclut +${formatEuro(Math.abs(packagingImpact))} d’économie pochette`
-                  : `Après déduction pochette (-${formatEuro(packagingImpact)})`}
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-              <span className="block text-xs font-semibold text-slate-700">
-                Part Photographe (dont charges)
-              </span>
-              <span className="mt-1 block font-mono text-xl font-semibold text-[#1E3A8A] tabular-nums">
-                {formatEuro(estimatedOrders * avgOrderPhotographerShare)}
-              </span>
-              <span className="mt-1 block text-[11px] text-slate-500">
-                Taxes &amp; TVA : {marginBreakdown.taxPercent} % · Coût de production :{' '}
-                {marginBreakdown.productionCostPercent} %
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <span className="block text-xs font-semibold text-slate-700">
-                Détail des coûts inclus
-              </span>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">{marginBreakdown.note}</p>
-            </div>
-          </div>
-        </section>
-      )}
-
       <section className="rounded-2xl border border-slate-200 bg-white p-6 no-print">
         {demoMode ? (
           <div className="flex items-center gap-2.5 text-xs text-[#1E3A8A] bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
             <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              Mode DÉMO : l’envoi final, les tarifs réels et la répartition financière sont masqués.
+              Mode DÉMO : l’envoi final et les tarifs réels sont masqués.
             </span>
           </div>
         ) : canValidate ? (
