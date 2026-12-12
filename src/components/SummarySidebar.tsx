@@ -147,12 +147,16 @@ export default function SummarySidebar({
       </div>
 
       <div className="py-3">
-        <dt className="text-xs font-medium text-slate-500">3. Prise de vue &amp; dates</dt>
+        <dt className="text-xs font-medium text-slate-500">3. Prise de vue</dt>
         <dd className="mt-1 font-medium text-slate-800">{backdropDisplay}</dd>
+      </div>
+
+      <div className="py-3">
+        <dt className="text-xs font-medium text-slate-500">4. Date de séance</dt>
         {activeSeasonLabel && selectedDates.length > 0 && (
-          <dd className="mt-0.5 text-xs font-semibold text-[#1E3A8A]">{activeSeasonLabel}</dd>
+          <dd className="mt-1 text-xs font-semibold text-[#1E3A8A]">{activeSeasonLabel}</dd>
         )}
-        <dd className="mt-1 text-xs text-slate-600 tabular-nums">
+        <dd className="mt-0.5 text-xs text-slate-600 tabular-nums">
           {selectedDates.length > 0
             ? selectedDates.map((d) => formatFrenchDateShort(d)).join(' · ')
             : 'Aucune date sélectionnée'}
@@ -168,7 +172,7 @@ export default function SummarySidebar({
           <div className="flex items-baseline justify-between gap-2 pb-4 border-b border-slate-100">
             <h2 className="text-base font-bold text-[#1E3A8A]">Votre projet</h2>
             <span className="text-xs font-medium text-slate-500 tabular-nums">
-              Étape {currentStep} / 4
+              Étape {currentStep} / 5
             </span>
           </div>
 
@@ -181,7 +185,7 @@ export default function SummarySidebar({
           )}
 
           <div className="mt-5 flex flex-col gap-2.5 border-t border-slate-100 pt-4">
-            {currentStep < 4 ? (
+            {currentStep < 5 ? (
               <button
                 type="button"
                 onClick={onNext}
@@ -278,8 +282,7 @@ export default function SummarySidebar({
             </span>
             <span className="min-w-0">
               <span className="block truncate text-xs text-slate-500 tabular-nums">
-                {activeProducts.length} produits · {selectedDates.length} date
-                {selectedDates.length > 1 ? 's' : ''}
+                Étape {currentStep}/5 · {activeProducts.length} produits
               </span>
               {canViewPrices && !demoMode && (
                 <span className="block truncate text-xs font-semibold text-emerald-700 tabular-nums">
@@ -301,7 +304,7 @@ export default function SummarySidebar({
               </button>
             )}
 
-            {currentStep < 4 ? (
+            {currentStep < 5 ? (
               <button
                 type="button"
                 onClick={onNext}
