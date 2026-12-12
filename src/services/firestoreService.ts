@@ -142,7 +142,6 @@ export async function verifyExistingAdminSession(): Promise<boolean> {
   try {
     const user = auth.currentUser;
     if (!user) return false;
-    // Vérifie si l'utilisateur actuel a accès à settings/private (autorisé uniquement si admin)
     await getDoc(doc(db, 'settings', 'private'));
     return true;
   } catch {
@@ -236,7 +235,7 @@ export async function clearSessionsOnLogout(): Promise<void> {
 }
 
 // ============================================================================
-// 1. STUDIO & PRIVATE SETTINGS
+// 1. STUDIO, PRIVATE SETTINGS & PRODUCT IMAGES
 // ============================================================================
 export async function ensureStudioSettingsSeeded(): Promise<void> {
   try {
@@ -320,7 +319,7 @@ export async function saveStudioSettings(
       studioSubtitle: settings.studioSubtitle.trim().slice(0, 160),
       contactPhone: settings.contactPhone.trim().slice(0, 40),
       defaultNetRatio: Math.min(1, Math.max(0.05, Number(settings.defaultNetRatio) || 0.6)),
-      products: settings.products.slice(0, 100),
+      products: settings.products.slice(0, 100).map(({ imageUrl: _img, ...rest }) => rest),
       packagingOptions: settings.packagingOptions.slice(0, 30),
       backdrops: settings.backdrops.slice(0, 30).map((b) => {
         const trimmedUrl = (b.imageUrl || '').trim();
@@ -342,6 +341,52 @@ export async function saveStudioSettings(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToProductImages(
+  onData: (imagesMap: Record<string, string>) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'productImages'),
+    (snap) => {
+      const map: Record<string, string> = {};
+      snap.docs.forEach((d) => {
+        const data = d.data() as { imageUrl?: string };
+        if (typeof data.imageUrl === 'string' && data.imageUrl.trim()) {
+          map[d.id] = data.imageUrl;
+        }
+      });
+      onData(map);
+    },
+    () => {
+      onData({});
+    }
+  );
+}
+
+export async function saveProductImage(productId: string, imageUrl: string): Promise<void> {
+  const trimmed = (imageUrl || '').trim();
+  const safeUrl =
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('data:image/')
+      ? trimmed
+      : '';
+
+  const ref = doc(db, 'productImages', productId);
+  try {
+    if (!safeUrl) {
+      await deleteDoc(ref);
+    } else {
+      await setDoc(ref, {
+        imageUrl: safeUrl,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `productImages/${productId}`);
   }
 }
 
@@ -826,7 +871,8 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
   await saveSchoolProject({
     school: params.school,
     selectedDates: params.selectedDates,
-    selectedBackdropId: params.selectedBackdrop?.id ?? (params.customBackdropLabel ? 'custom-school-backdrop' : ''),
+    selectedBackdropId:
+      params.selectedBackdrop?.id ?? (params.customBackdropLabel ? 'custom-school-backdrop' : ''),
     selectedPackagingId: params.selectedPackaging?.id ?? '',
     shootConditions: params.shootConditions,
     products: params.products,
@@ -940,6 +986,7 @@ export interface FullBackupPayload {
   exportedAt: string;
   studioSettings: Omit<StudioCatalogSettings, 'updatedAt'>;
   privateSettings: Omit<PhotographerPrivateSettings, 'updatedAt'>;
+  productImages?: Record<string, string>;
   schools: Array<Record<string, unknown>>;
   projects: Array<Record<string, unknown>>;
   messagesBySchool: Record<string, Array<Record<string, unknown>>>;
@@ -948,6 +995,7 @@ export interface FullBackupPayload {
 export async function exportFullBackupData(): Promise<FullBackupPayload> {
   const studioSnap = await getDoc(doc(db, 'settings', 'studio'));
   const privateSnap = await getDoc(doc(db, 'settings', 'private'));
+  const productImagesSnap = await getDocs(collection(db, 'productImages'));
   const schoolsSnap = await getDocs(collection(db, 'schools'));
   const projectsSnap = await getDocs(collection(db, 'projects'));
 
@@ -959,6 +1007,12 @@ export async function exportFullBackupData(): Promise<FullBackupPayload> {
     }
     return clean;
   };
+
+  const productImages: Record<string, string> = {};
+  productImagesSnap.docs.forEach((d) => {
+    const data = d.data() as { imageUrl?: string };
+    if (data.imageUrl) productImages[d.id] = data.imageUrl;
+  });
 
   const schools: Array<Record<string, unknown>> = [];
   const messagesBySchool: Record<string, Array<Record<string, unknown>>> = {};
@@ -986,6 +1040,7 @@ export async function exportFullBackupData(): Promise<FullBackupPayload> {
     privateSettings: (privateSnap.exists()
       ? stripTimestamps(privateSnap.data() as Record<string, unknown>)
       : DEFAULT_PRIVATE_SETTINGS) as Omit<PhotographerPrivateSettings, 'updatedAt'>,
+    productImages,
     schools,
     projects,
     messagesBySchool,
@@ -1002,6 +1057,12 @@ export async function restoreFullBackupData(backup: FullBackupPayload): Promise<
   }
   if (backup.privateSettings) {
     await savePrivateSettings(backup.privateSettings);
+  }
+
+  if (backup.productImages) {
+    for (const [prodId, imageUrl] of Object.entries(backup.productImages)) {
+      await saveProductImage(prodId, imageUrl);
+    }
   }
 
   for (const s of backup.schools || []) {
