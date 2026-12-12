@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Lock, X } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Lock, TrendingUp, X } from 'lucide-react';
 import { DEFAULT_SEASONS, DEFAULT_SUMMER_CLOSURE } from '../config';
 import { getUnavailableDatesForMonth } from '../services/calendarService';
 import type { SeasonConfig, SummerClosureConfig } from '../types';
@@ -93,9 +93,9 @@ export default function Step4DateSelection({
   const jumpToSeasonMonth = (seasonId: SeasonConfig['id']) => {
     const targetYear = getTargetYearForSeason(seasonId);
     setViewYear(targetYear);
-    if (seasonId === 'hiver') setViewMonth(0); // Janvier
-    else if (seasonId === 'printemps') setViewMonth(3); // Avril
-    else setViewMonth(8); // Septembre
+    if (seasonId === 'hiver') setViewMonth(0);
+    else if (seasonId === 'printemps') setViewMonth(3);
+    else setViewMonth(8);
   };
 
   const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
@@ -147,7 +147,7 @@ export default function Step4DateSelection({
         </div>
       </div>
 
-      {/* Boutons simples par période */}
+      {/* Boutons simples par période avec impact sur la marge école */}
       <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         {seasons.map((s) => {
           const pct = getSeasonDiscountPercent(s);
@@ -158,7 +158,11 @@ export default function Step4DateSelection({
               key={s.id}
               type="button"
               onClick={() => jumpToSeasonMonth(s.id)}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs hover:border-[#1E3A8A] hover:bg-blue-50/30 transition-colors cursor-pointer"
+              className={`rounded-xl border px-3.5 py-3 text-left text-xs transition-colors cursor-pointer ${
+                pct > 0
+                  ? 'border-emerald-200 bg-emerald-50/40 hover:border-emerald-400'
+                  : 'border-slate-200 bg-slate-50/70 hover:border-[#1E3A8A]'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[#1E3A8A]">{titleWithYear}</span>
@@ -169,6 +173,11 @@ export default function Step4DateSelection({
                 )}
               </div>
               <p className="mt-0.5 text-slate-500">{s.description}</p>
+              {!demoMode && pct > 0 && (
+                <p className="mt-1 font-semibold text-emerald-700">
+                  Marge école plus importante !
+                </p>
+              )}
             </button>
           );
         })}
@@ -277,23 +286,39 @@ export default function Step4DateSelection({
         </div>
       </div>
 
-      <div className="mt-5 pt-4 border-t border-slate-100">
+      <div className="mt-5 pt-4 border-t border-slate-100 space-y-3">
         {selectedDates.length === 0 ? (
           <p className="text-xs text-slate-500">
             Aucune date choisie pour l’instant : cliquez sur une case verte ci-dessus.
           </p>
         ) : (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#1E3A8A]">
-              Période choisie : <strong>{activeSeasonLabel}</strong>
-              {!demoMode && (
-                <span>
-                  {activeDiscount > 0
-                    ? ` · Remise de -${activeDiscount} % appliquée sur le tarif de base`
-                    : ' · Tarif de base'}
-                </span>
-              )}
-            </p>
+          <div className="space-y-2.5">
+            <div
+              className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
+                !demoMode && activeDiscount > 0
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-blue-200 bg-blue-50/50 text-[#1E3A8A]'
+              }`}
+            >
+              <TrendingUp className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">
+                  Période choisie : {activeSeasonLabel}
+                  {!demoMode &&
+                    (activeDiscount > 0
+                      ? ` · Remise de -${activeDiscount} % appliquée`
+                      : ' · Tarif de base')}
+                </p>
+                {!demoMode && (
+                  <p className="mt-0.5 opacity-90">
+                    {activeDiscount > 0
+                      ? 'La part photographe diminue grâce à la remise saisonnière : la marge de votre école augmente automatiquement !'
+                      : 'Bon à savoir : si vous choisissez une date en Saison Hiver ou Saison Printemps, une remise s’applique et la marge de votre école sera plus importante.'}
+                  </p>
+                )}
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-2">
               {selectedDates.map((iso) => (
                 <button
