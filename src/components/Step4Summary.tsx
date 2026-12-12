@@ -160,7 +160,7 @@ export default function Step4Summary({
         </div>
 
         <h2 className="mt-5 text-2xl font-bold text-[#1E3A8A]">
-          Votre projet photo est bien enregistré
+          Votre projet photo est bien validé pour confirmation
         </h2>
 
         <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-600">
@@ -214,6 +214,7 @@ export default function Step4Summary({
         </div>
       </div>
 
+      {/* En-tête Récapitulatif avec "Valider pour confirmation" AU-DESSUS de "Télécharger le récapitulatif en PDF" */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -228,20 +229,54 @@ export default function Step4Summary({
           </div>
 
           {!demoMode && (
-            <button
-              type="button"
-              onClick={() => onDownloadPdf()}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#1E3A8A] hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <FileDown className="h-4 w-4" aria-hidden="true" />
-              Télécharger le récapitulatif en PDF
-            </button>
+            <div className="flex flex-col gap-2 shrink-0">
+              {canValidate && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleValidate}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400 whitespace-nowrap cursor-pointer"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Envoi en cours…
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                      Valider pour confirmation
+                    </>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onDownloadPdf()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#1E3A8A] hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileDown className="h-4 w-4" aria-hidden="true" />
+                Télécharger le récapitulatif en PDF
+              </button>
+            </div>
           )}
         </div>
 
+        {submitError && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-800"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
+            <span>{submitError}</span>
+          </div>
+        )}
+
         {!demoMode && discountPct > 0 && (
           <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
-            Remise {seasonLabelWithYear} appliquée : -{discountPct} % sur l’ensemble des tarifs.
+            Remise {seasonLabelWithYear} appliquée : -{discountPct} % sur la part photographe
+            (votre marge école augmente automatiquement !).
           </div>
         )}
       </section>
@@ -426,6 +461,8 @@ export default function Step4Summary({
 
                 return items.map((item, idx) => {
                   const profit = item.schoolPrice - item.netPrice;
+                  const pct =
+                    item.schoolPrice > 0 ? Math.round((profit / item.schoolPrice) * 100) : 0;
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/50">
                       <td className="py-3 pl-6 pr-4">
@@ -446,7 +483,7 @@ export default function Step4Summary({
                             {formatEuro(item.schoolPrice)}
                           </td>
                           <td className="py-3 pl-4 pr-6 text-right font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
-                            +{formatEuro(profit)}
+                            +{formatEuro(profit)} ({pct} %)
                           </td>
                         </>
                       )}
@@ -571,16 +608,6 @@ export default function Step4Summary({
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 no-print">
-        {submitError && (
-          <div
-            role="alert"
-            className="mb-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-800"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
-            <span>{submitError}</span>
-          </div>
-        )}
-
         {demoMode ? (
           <div className="flex items-center gap-2.5 text-xs text-[#1E3A8A] bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
             <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -591,25 +618,25 @@ export default function Step4Summary({
         ) : canValidate ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-xs leading-relaxed text-slate-500 max-w-md">
-              En validant, votre projet est transmis au photographe pour confirmation définitive des
-              dates retenues.
+              En validant, votre projet est transmis directement au photographe pour confirmation
+              définitive des dates retenues.
             </p>
 
             <button
               type="button"
               disabled={submitting}
               onClick={handleValidate}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:bg-slate-400 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:bg-slate-400 whitespace-nowrap cursor-pointer"
             >
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Validation en cours…
+                  Envoi en cours…
                 </>
               ) : (
                 <>
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  Valider ma configuration
+                  Valider pour confirmation
                 </>
               )}
             </button>
