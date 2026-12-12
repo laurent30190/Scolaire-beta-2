@@ -121,7 +121,7 @@ export default function Step4Summary({
       return;
     }
     if (selectedDates.length === 0) {
-      setSubmitError("Veuillez choisir au moins une date à l'étape 3 avant de valider.");
+      setSubmitError("Veuillez choisir au moins une date à l'étape 4 avant de valider.");
       return;
     }
 
@@ -304,7 +304,7 @@ export default function Step4Summary({
               <h3 className="text-base font-bold text-[#1E3A8A]">Dates de prise de vue</h3>
               <button
                 type="button"
-                onClick={() => onJumpToStep(3)}
+                onClick={() => onJumpToStep(4)}
                 className="text-xs font-medium text-[#1E3A8A] hover:underline no-print"
               >
                 Modifier
@@ -322,7 +322,16 @@ export default function Step4Summary({
           </div>
 
           <div className="pt-4 border-t border-slate-100">
-            <h3 className="text-sm font-bold text-[#1E3A8A]">Fond studio sélectionné</h3>
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#1E3A8A]">Fond studio sélectionné</h3>
+              <button
+                type="button"
+                onClick={() => onJumpToStep(3)}
+                className="text-xs font-medium text-[#1E3A8A] hover:underline no-print"
+              >
+                Modifier
+              </button>
+            </div>
             {customBackdropLabel ? (
               <p className="mt-2 text-sm font-semibold text-slate-900">{customBackdropLabel}</p>
             ) : selectedBackdrop ? (
@@ -450,7 +459,6 @@ export default function Step4Summary({
         </div>
       </section>
 
-      {/* MARGE MOYENNE DE L'ÉCOLE (Part École / Part Photographe + Taxes & Coût de production) */}
       {canViewPrices && !demoMode && (
         <section className="rounded-2xl border border-emerald-200/90 bg-white p-6 space-y-5 print-avoid-break print-clean-border">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
@@ -500,7 +508,6 @@ export default function Step4Summary({
             </div>
           </div>
 
-          {/* Barre visuelle Part École vs Part Photographe */}
           <div>
             <div className="flex justify-between text-xs font-semibold mb-2">
               <span className="text-emerald-700">
