@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
-  CalendarRange,
   Eye,
   Lock,
   Minus,
@@ -17,7 +16,6 @@ import type {
   SeasonConfig,
 } from '../types';
 import { formatEuro } from '../utils/formatters';
-import { formatSeasonWithYear, getSeasonDiscountPercent } from '../utils/seasons';
 
 interface ProductRowProps {
   product: ConfiguredProduct;
@@ -270,8 +268,6 @@ export default function Step3Catalog({
   onResetRecommended,
   onSelectAll,
   selectedPackaging,
-  activeSeason,
-  selectedDates = [],
   readOnly = false,
   demoMode = false,
 }: Step3CatalogProps) {
@@ -292,23 +288,13 @@ export default function Step3Catalog({
       ? CATALOG_CATEGORIES
       : CATALOG_CATEGORIES.filter((c) => c.id === activeCategory);
 
-  const discountPct = activeSeason ? getSeasonDiscountPercent(activeSeason) : 0;
-  const seasonTitle = activeSeason ? formatSeasonWithYear(activeSeason, selectedDates) : '';
-
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <h2 className="text-lg font-bold text-[#1E3A8A]">
-              Configuration du catalogue &amp; liberté tarifaire
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-slate-600">
-              Activez les produits souhaités et fixez librement vos prix familles. Votre école
-              conserve <strong className="font-semibold text-emerald-700">100 % de la marge</strong>
-              .
-            </p>
-          </div>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <h2 className="text-lg font-bold text-[#1E3A8A]">
+            Configuration du catalogue &amp; liberté tarifaire
+          </h2>
 
           {!readOnly && !demoMode && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -337,26 +323,6 @@ export default function Step3Catalog({
             <span>
               <strong>Mode DÉMO :</strong> vous pouvez activer ou retirer les produits librement.
               Les tarifs réels sont masqués.
-            </span>
-          </div>
-        )}
-
-        {!demoMode && activeSeason && (
-          <div
-            className={`mt-4 flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs ${
-              discountPct > 0
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : 'border-blue-200/80 bg-blue-50/50 text-[#1E3A8A]'
-            }`}
-          >
-            <CalendarRange className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              Période : <strong>{seasonTitle}</strong> —{' '}
-              {discountPct > 0 ? (
-                <strong>Remise de -{discountPct} % appliquée sur le tarif de base</strong>
-              ) : (
-                <span>Tarif de base ({activeSeason.description})</span>
-              )}
             </span>
           </div>
         )}
@@ -453,7 +419,6 @@ export default function Step3Catalog({
         );
       })}
 
-      {/* Pop-up visuel du produit */}
       {previewProduct && previewProduct.imageUrl && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs no-print"
