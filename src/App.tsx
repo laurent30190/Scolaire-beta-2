@@ -20,6 +20,7 @@ import SchoolAccessGate from './components/SchoolAccessGate';
 import Step2Packaging from './components/Step2Packaging';
 import Step3Catalog from './components/Step3Catalog';
 import Step3ShootConditions, { CUSTOM_BACKDROP_ID } from './components/Step3ShootConditions';
+import Step4DateSelection from './components/Step4DateSelection';
 import Step4Summary from './components/Step4Summary';
 import Stepper from './components/Stepper';
 import SummarySidebar from './components/SummarySidebar';
@@ -35,6 +36,7 @@ import {
   saveSchoolProject,
   subscribeToAllSchools,
   subscribeToPrivateSettings,
+  subscribeToProductImages,
   subscribeToSchoolMessages,
   subscribeToStudioSettings,
   verifyExistingAdminSession,
@@ -79,8 +81,9 @@ const DEMO_SCHOOL: AuthorizedSchool = {
 const TOP_NAV_STEPS: Array<{ step: StepNumber; label: string }> = [
   { step: 1, label: 'Catalogue' },
   { step: 2, label: 'Conditionnement' },
-  { step: 3, label: 'Prise de vue & Date' },
-  { step: 4, label: 'Récapitulatif' },
+  { step: 3, label: 'Prise de vue' },
+  { step: 4, label: 'Date' },
+  { step: 5, label: 'Récapitulatif' },
 ];
 
 export default function App() {
@@ -101,6 +104,7 @@ export default function App() {
   const [studioSettings, setStudioSettings] = useState<StudioCatalogSettings>(
     DEFAULT_STUDIO_SETTINGS
   );
+  const [productImages, setProductImages] = useState<Record<string, string>>({});
   const [privateSettings, setPrivateSettings] = useState<PhotographerPrivateSettings>(
     DEFAULT_PRIVATE_SETTINGS
   );
@@ -133,13 +137,11 @@ export default function App() {
 
   const saveTimerRef = useRef<number | null>(null);
 
-  // Met à jour dynamiquement le titre de l'onglet navigateur avec le Nom du studio
   useEffect(() => {
     const title = studioSettings.brandName?.trim() || 'Configurateur Photo Scolaire';
     document.title = `${title} · Configurateur Photo Scolaire`;
   }, [studioSettings.brandName]);
 
-  // 1. Connexion anonyme + restauration automatique de la session après F5
   useEffect(() => {
     void ensureAnonymousSession().catch(() => {});
 
@@ -170,14 +172,16 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // 2. Paramètres publics du studio
   useEffect(() => {
     if (!user) return;
-    const unsub = subscribeToStudioSettings(setStudioSettings);
-    return () => unsub();
+    const unsubSettings = subscribeToStudioSettings(setStudioSettings);
+    const unsubImages = subscribeToProductImages(setProductImages);
+    return () => {
+      unsubSettings();
+      unsubImages();
+    };
   }, [user]);
 
-  // 3. Données admin quand le photographe est connecté
   useEffect(() => {
     if (!user || !isAdmin) return;
     void ensureStudioSettingsSeeded();
@@ -203,7 +207,6 @@ export default function App() {
     [activeSeason, selectedDates]
   );
 
-  // 4. Synchronisation catalogue & remise saisonnière
   useEffect(() => {
     const multiplier = getSeasonMultiplier(activeSeason);
     setProducts((prev) => {
@@ -211,10 +214,12 @@ export default function App() {
       return studioSettings.products.map((base) => {
         const seasonNet = roundSeasonPrice(base.netPrice * multiplier);
         const seasonRec = roundSeasonPrice(base.recommendedPrice * multiplier);
+        const img = productImages[base.id] || base.imageUrl;
         const existing = byId.get(base.id);
         if (!existing) {
           return {
             ...base,
+            imageUrl: img,
             netPrice: seasonNet,
             recommendedPrice: seasonRec,
             included: base.defaultIncluded,
@@ -224,6 +229,7 @@ export default function App() {
         const wasAtRecommended = Math.abs(existing.schoolPrice - existing.recommendedPrice) < 0.01;
         return {
           ...base,
+          imageUrl: img,
           netPrice: seasonNet,
           recommendedPrice: seasonRec,
           included: existing.included,
@@ -250,9 +256,15 @@ export default function App() {
     ) {
       setSelectedBackdropId(enabledBackdrops[0].id);
     }
-  }, [studioSettings, activeSeason, selectedPackagingId, selectedBackdropId, customBackdropGuide.enabled]);
+  }, [
+    studioSettings,
+    productImages,
+    activeSeason,
+    selectedPackagingId,
+    selectedBackdropId,
+    customBackdropGuide.enabled,
+  ]);
 
-  // 5. Chargement projet & messagerie de l'école active (hors mode démo)
   useEffect(() => {
     if (!activeSchool || demoMode) {
       setProjectLoaded(demoMode);
@@ -288,10 +300,12 @@ export default function App() {
             studioSettings.products.map((base) => {
               const sNet = roundSeasonPrice(base.netPrice * mult);
               const sRec = roundSeasonPrice(base.recommendedPrice * mult);
+              const img = productImages[base.id] || base.imageUrl;
               const savedEntry = selectionMap.get(base.id);
               if (!savedEntry) {
                 return {
                   ...base,
+                  imageUrl: img,
                   netPrice: sNet,
                   recommendedPrice: sRec,
                   included: base.defaultIncluded,
@@ -300,6 +314,7 @@ export default function App() {
               }
               return {
                 ...base,
+                imageUrl: img,
                 netPrice: sNet,
                 recommendedPrice: sRec,
                 included: savedEntry.included,
@@ -334,7 +349,6 @@ export default function App() {
     };
   }, [activeSchool?.id, demoMode]);
 
-  // 6. Auto-sauvegarde (désactivée en mode démo)
   useEffect(() => {
     if (!activeSchool || !projectLoaded || showAdminConfig || demoMode) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -465,6 +479,7 @@ export default function App() {
     setProducts(
       studioSettings.products.map((p) => ({
         ...p,
+        imageUrl: productImages[p.id] || p.imageUrl,
         included: p.defaultIncluded,
         schoolPrice: p.recommendedPrice,
       }))
@@ -524,7 +539,7 @@ export default function App() {
         };
       }
     }
-    if (currentStep === 3 && apePermissions.canEditDates && !demoMode && selectedDates.length === 0) {
+    if (currentStep === 4 && apePermissions.canEditDates && !demoMode && selectedDates.length === 0) {
       return {
         canProceed: false,
         hint: 'Sélectionnez au moins un jour libre (vert) dans le calendrier pour poursuivre.',
@@ -572,7 +587,7 @@ export default function App() {
 
           <nav
             aria-label="Étapes du configurateur"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+            className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600"
           >
             {activeSchool && !showAdminConfig
               ? TOP_NAV_STEPS.map((item) => {
@@ -654,6 +669,7 @@ export default function App() {
           studioSettings={studioSettings}
           privateSettings={privateSettings}
           schools={allSchoolsAdmin}
+          productImages={productImages}
           adminSessionToken={adminSessionToken}
           onClose={() => setShowAdminConfig(false)}
           onPreviewSchool={(school) => {
@@ -757,22 +773,27 @@ export default function App() {
               {currentStep === 3 && (
                 <Step3ShootConditions
                   availableBackdrops={studioSettings.backdrops}
-                  manualBookedDates={studioSettings.bookedDates}
-                  selectedDates={selectedDates}
-                  onToggleDate={handleToggleDate}
                   selectedBackdropId={selectedBackdropId}
                   onSelectBackdrop={setSelectedBackdropId}
                   shootConditions={shootConditions}
                   onChangeShootConditions={setShootConditions}
+                  customBackdropGuide={customBackdropGuide}
+                />
+              )}
+
+              {currentStep === 4 && (
+                <Step4DateSelection
+                  manualBookedDates={studioSettings.bookedDates}
+                  selectedDates={selectedDates}
+                  onToggleDate={handleToggleDate}
                   seasons={seasons}
                   summerClosure={summerClosure}
-                  customBackdropGuide={customBackdropGuide}
                   readOnlyDates={!apePermissions.canEditDates}
                   demoMode={demoMode}
                 />
               )}
 
-              {currentStep === 4 && (
+              {currentStep === 5 && (
                 <Step4Summary
                   brandName={studioSettings.brandName}
                   studioSubtitle={studioSettings.studioSubtitle}
