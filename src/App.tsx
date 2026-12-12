@@ -207,13 +207,14 @@ export default function App() {
     [activeSeason, selectedDates]
   );
 
+  // La remise saisonnière baisse le prix net photographe : les prix familles restent stables
+  // et la marge de l'école augmente automatiquement !
   useEffect(() => {
     const multiplier = getSeasonMultiplier(activeSeason);
     setProducts((prev) => {
       const byId = new Map(prev.map((item) => [item.id, item]));
       return studioSettings.products.map((base) => {
         const seasonNet = roundSeasonPrice(base.netPrice * multiplier);
-        const seasonRec = roundSeasonPrice(base.recommendedPrice * multiplier);
         const img = productImages[base.id] || base.imageUrl;
         const existing = byId.get(base.id);
         if (!existing) {
@@ -221,19 +222,18 @@ export default function App() {
             ...base,
             imageUrl: img,
             netPrice: seasonNet,
-            recommendedPrice: seasonRec,
+            recommendedPrice: base.recommendedPrice,
             included: base.defaultIncluded,
-            schoolPrice: seasonRec,
+            schoolPrice: Math.max(seasonNet, base.recommendedPrice),
           };
         }
-        const wasAtRecommended = Math.abs(existing.schoolPrice - existing.recommendedPrice) < 0.01;
         return {
           ...base,
           imageUrl: img,
           netPrice: seasonNet,
-          recommendedPrice: seasonRec,
+          recommendedPrice: base.recommendedPrice,
           included: existing.included,
-          schoolPrice: wasAtRecommended ? seasonRec : Math.max(seasonNet, existing.schoolPrice),
+          schoolPrice: Math.max(seasonNet, existing.schoolPrice),
         };
       });
     });
@@ -299,7 +299,6 @@ export default function App() {
           setProducts(
             studioSettings.products.map((base) => {
               const sNet = roundSeasonPrice(base.netPrice * mult);
-              const sRec = roundSeasonPrice(base.recommendedPrice * mult);
               const img = productImages[base.id] || base.imageUrl;
               const savedEntry = selectionMap.get(base.id);
               if (!savedEntry) {
@@ -307,16 +306,16 @@ export default function App() {
                   ...base,
                   imageUrl: img,
                   netPrice: sNet,
-                  recommendedPrice: sRec,
+                  recommendedPrice: base.recommendedPrice,
                   included: base.defaultIncluded,
-                  schoolPrice: sRec,
+                  schoolPrice: Math.max(sNet, base.recommendedPrice),
                 };
               }
               return {
                 ...base,
                 imageUrl: img,
                 netPrice: sNet,
-                recommendedPrice: sRec,
+                recommendedPrice: base.recommendedPrice,
                 included: savedEntry.included,
                 schoolPrice: Math.max(sNet, savedEntry.schoolPrice),
               };
@@ -459,7 +458,7 @@ export default function App() {
   };
 
   const handleResetRecommended = () => {
-    setProducts((prev) => prev.map((p) => ({ ...p, schoolPrice: p.recommendedPrice })));
+    setProducts((prev) => prev.map((p) => ({ ...p, schoolPrice: Math.max(p.netPrice, p.recommendedPrice) })));
   };
 
   const handleSelectAllProducts = () => {
