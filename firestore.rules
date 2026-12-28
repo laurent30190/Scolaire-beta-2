@@ -94,10 +94,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Photos des produits (visuels ouverts via l'icone oeil)
     match /productImages/{productId} {
       allow get, list: if isSignedIn();
       allow create, update, delete: if isAdmin();
+    }
+
+    // Dates en attente de confirmation (bleu) ou confirmées (rouge) — anonymes
+    match /calendarHolds/{schoolId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() || isSchoolMember(schoolId);
+      allow delete: if isAdmin();
     }
 
     match /schools/{schoolId} {
