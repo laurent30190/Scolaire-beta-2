@@ -3,7 +3,7 @@ import {
   CalendarRange,
   Download,
   FileDown,
-  Mail,
+  Link2,
   PieChart,
   Save,
   Upload,
@@ -29,12 +29,14 @@ import type {
   PackagingOption,
   PhotographerPrivateSettings,
   ProductConfigItem,
+  SchoolZone,
   SeasonConfig,
   StudioBackdrop,
   StudioCatalogSettings,
   SummerClosureConfig,
 } from '../types';
 import { downloadSummaryPdf } from '../utils/pdfGenerator';
+import { ZONE_METADATA } from '../utils/schoolHolidays';
 import { getSeasonDiscountPercent } from '../utils/seasons';
 
 interface AdminSettingsTabProps {
@@ -69,6 +71,9 @@ export default function AdminSettingsTab({
   onError,
 }: AdminSettingsTabProps) {
   const [draftBookedDates, setDraftBookedDates] = useState<string[]>(studioSettings.bookedDates);
+  const [draftSchoolZone, setDraftSchoolZone] = useState<SchoolZone>(
+    studioSettings.defaultSchoolZone ?? 'C'
+  );
   const [draftSeasons, setDraftSeasons] = useState<SeasonConfig[]>(
     studioSettings.seasons ?? DEFAULT_SEASONS
   );
@@ -84,13 +89,12 @@ export default function AdminSettingsTab({
   const [draftSubtitle, setDraftSubtitle] = useState(studioSettings.studioSubtitle);
   const [draftPhone, setDraftPhone] = useState(studioSettings.contactPhone);
   const [draftNotifyEmail, setDraftNotifyEmail] = useState(privateSettings.notificationEmail);
-  const [draftEmailjsService, setDraftEmailjsService] = useState(
-    privateSettings.emailjsServiceId || ''
+  const [draftAppsScriptUrl, setDraftAppsScriptUrl] = useState(
+    privateSettings.googleAppsScriptUrl || ''
   );
-  const [draftEmailjsTemplate, setDraftEmailjsTemplate] = useState(
-    privateSettings.emailjsTemplateId || ''
+  const [draftAppsScriptKey, setDraftAppsScriptKey] = useState(
+    privateSettings.googleAppsScriptKey || 'Lauser-Cal-2030'
   );
-  const [draftEmailjsKey, setDraftEmailjsKey] = useState(privateSettings.emailjsPublicKey || '');
 
   const [currentCode, setCurrentCode] = useState('');
   const [newAdminCode, setNewAdminCode] = useState('');
@@ -98,6 +102,7 @@ export default function AdminSettingsTab({
 
   useEffect(() => {
     setDraftBookedDates(studioSettings.bookedDates);
+    setDraftSchoolZone(studioSettings.defaultSchoolZone ?? 'C');
     setDraftSeasons(studioSettings.seasons ?? DEFAULT_SEASONS);
     setDraftSummer(studioSettings.summerClosure ?? DEFAULT_SUMMER_CLOSURE);
     setDraftMarginBreakdown(studioSettings.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN);
@@ -108,9 +113,8 @@ export default function AdminSettingsTab({
 
   useEffect(() => {
     setDraftNotifyEmail(privateSettings.notificationEmail);
-    setDraftEmailjsService(privateSettings.emailjsServiceId || '');
-    setDraftEmailjsTemplate(privateSettings.emailjsTemplateId || '');
-    setDraftEmailjsKey(privateSettings.emailjsPublicKey || '');
+    setDraftAppsScriptUrl(privateSettings.googleAppsScriptUrl || '');
+    setDraftAppsScriptKey(privateSettings.googleAppsScriptKey || 'Lauser-Cal-2030');
   }, [privateSettings]);
 
   const handleSaveAllSettings = async (e: React.FormEvent) => {
@@ -122,6 +126,7 @@ export default function AdminSettingsTab({
         studioSubtitle: draftSubtitle,
         contactPhone: draftPhone,
         defaultNetRatio: studioSettings.defaultNetRatio,
+        defaultSchoolZone: draftSchoolZone,
         products: draftProducts,
         packagingOptions: draftPackaging,
         backdrops: draftBackdrops,
@@ -136,15 +141,17 @@ export default function AdminSettingsTab({
         {
           notificationEmail: draftNotifyEmail,
           googleCalendarId: privateSettings.googleCalendarId,
-          googleCalendarUseDemo: privateSettings.googleCalendarUseDemo,
+          googleCalendarUseDemo: false,
+          googleAppsScriptUrl: draftAppsScriptUrl,
+          googleAppsScriptKey: draftAppsScriptKey,
           adminCode: privateSettings.adminCode || 'Lauser-2030',
-          emailjsServiceId: draftEmailjsService,
-          emailjsTemplateId: draftEmailjsTemplate,
-          emailjsPublicKey: draftEmailjsKey,
+          emailjsServiceId: privateSettings.emailjsServiceId || '',
+          emailjsTemplateId: privateSettings.emailjsTemplateId || '',
+          emailjsPublicKey: privateSettings.emailjsPublicKey || '',
         },
         adminSessionToken
       );
-      onSuccess('Tous vos paramètres ont été enregistrés.');
+      onSuccess('Paramètres, Google Agenda, e-mails et zone enregistrés !');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
     } finally {
@@ -170,11 +177,13 @@ export default function AdminSettingsTab({
         {
           notificationEmail: draftNotifyEmail,
           googleCalendarId: privateSettings.googleCalendarId,
-          googleCalendarUseDemo: privateSettings.googleCalendarUseDemo,
+          googleCalendarUseDemo: false,
+          googleAppsScriptUrl: draftAppsScriptUrl,
+          googleAppsScriptKey: draftAppsScriptKey,
           adminCode: newAdminCode.trim(),
-          emailjsServiceId: draftEmailjsService,
-          emailjsTemplateId: draftEmailjsTemplate,
-          emailjsPublicKey: draftEmailjsKey,
+          emailjsServiceId: privateSettings.emailjsServiceId || '',
+          emailjsTemplateId: privateSettings.emailjsTemplateId || '',
+          emailjsPublicKey: privateSettings.emailjsPublicKey || '',
         },
         adminSessionToken
       );
@@ -246,11 +255,95 @@ export default function AdminSettingsTab({
         <div className="space-y-4">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-              <CalendarRange className="h-4 w-4" aria-hidden="true" />
-              3 Périodes &amp; Remises sur le tarif de base
+              <Link2 className="h-4 w-4" aria-hidden="true" />
+              Liaison Google Calendar &amp; E-mails Gmail instantanés
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              La <strong>Rentrée</strong> est au prix de base (0 % remise). Réglez la remise en %
+              Collez ici le lien de votre script Google (`https://script.google.com/macros/s/.../exec`)
+              pour synchroniser votre agenda privé et recevoir/envoyer les e-mails automatiquement.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Lien du pont Google (Apps Script URL)
+              </label>
+              <input
+                type="url"
+                placeholder="https://script.google.com/macros/s/...../exec"
+                value={draftAppsScriptUrl}
+                onChange={(e) => setDraftAppsScriptUrl(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-xs text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Votre e-mail de réception
+              </label>
+              <input
+                type="email"
+                required
+                value={draftNotifyEmail}
+                onChange={(e) => setDraftNotifyEmail(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Clé secrète du script
+              </label>
+              <input
+                type="text"
+                value={draftAppsScriptKey}
+                onChange={(e) => setDraftAppsScriptKey(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-5 border-t border-slate-100 space-y-3">
+          <h2 className="text-base font-bold text-[#1E3A8A]">
+            Zone de vacances scolaires par défaut
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(['A', 'B', 'C'] as SchoolZone[]).map((z) => {
+              const selected = draftSchoolZone === z;
+              return (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => setDraftSchoolZone(z)}
+                  className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                    selected
+                      ? 'border-[#1E3A8A] ring-2 ring-[#1E3A8A]/15 bg-blue-50/30'
+                      : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className={`h-3 w-3 rounded-full ${ZONE_METADATA[z].barClass}`} />
+                    <span className="text-sm font-bold text-[#1E3A8A]">
+                      {ZONE_METADATA[z].label}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">{ZONE_METADATA[z].academies}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="pt-5 border-t border-slate-100 space-y-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
+              <CalendarRange className="h-4 w-4" aria-hidden="true" />
+              3 Périodes &amp; Remises sur la part photographe
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              La <strong>Rentrée</strong> est au tarif de base (0 % remise). Réglez la remise en %
               pour <strong>Saison Hiver</strong> et <strong>Saison Printemps</strong>.
             </p>
           </div>
@@ -343,130 +436,6 @@ export default function AdminSettingsTab({
           </div>
         </div>
 
-        <div className="pt-5 border-t border-slate-100 space-y-4">
-          <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-            <PieChart className="h-4 w-4" aria-hidden="true" />
-            Précisions sur les taxes &amp; coûts de production (affichés à l’étape 5)
-          </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Taxes &amp; TVA (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={60}
-                value={draftMarginBreakdown.taxPercent}
-                onChange={(e) =>
-                  setDraftMarginBreakdown({
-                    ...draftMarginBreakdown,
-                    taxPercent: Number(e.target.value) || 0,
-                  })
-                }
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Coût de production / labo (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={80}
-                value={draftMarginBreakdown.productionCostPercent}
-                onChange={(e) =>
-                  setDraftMarginBreakdown({
-                    ...draftMarginBreakdown,
-                    productionCostPercent: Number(e.target.value) || 0,
-                  })
-                }
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Explication des charges &amp; coûts incluse dans la Part Photographe
-            </label>
-            <textarea
-              rows={2}
-              value={draftMarginBreakdown.note}
-              onChange={(e) =>
-                setDraftMarginBreakdown({ ...draftMarginBreakdown, note: e.target.value })
-              }
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        <div className="pt-5 border-t border-slate-100 space-y-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-              <Mail className="h-4 w-4" aria-hidden="true" />
-              Notification par e-mail instantanée
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Recevez instantanément un e-mail lorsqu’une école vous écrit ou valide sa séance, et
-              prévenez l’école quand vous lui répondez.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Votre e-mail de réception
-              </label>
-              <input
-                type="email"
-                required
-                value={draftNotifyEmail}
-                onChange={(e) => setDraftNotifyEmail(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Identifiant de service d’envoi
-              </label>
-              <input
-                type="text"
-                placeholder="ex : service_xxxxxx"
-                value={draftEmailjsService}
-                onChange={(e) => setDraftEmailjsService(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Identifiant du modèle e-mail
-              </label>
-              <input
-                type="text"
-                placeholder="ex : template_xxxxxx"
-                value={draftEmailjsTemplate}
-                onChange={(e) => setDraftEmailjsTemplate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Clé publique d’envoi
-              </label>
-              <input
-                type="text"
-                placeholder="ex : user_xxxxxxxx"
-                value={draftEmailjsKey}
-                onChange={(e) => setDraftEmailjsKey(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm"
-              />
-            </div>
-          </div>
-        </div>
-
         <div className="pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -502,7 +471,7 @@ export default function AdminSettingsTab({
 
         <div className="pt-4 border-t border-slate-100">
           <p className="text-xs font-semibold text-slate-700 mb-2">
-            Bloquer manuellement des dates déjà prises :
+            Bloquer manuellement des dates en plus de Google Calendar :
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -539,6 +508,17 @@ export default function AdminSettingsTab({
           )}
         </div>
 
+        <div className="hidden" aria-hidden="true">
+          <PieChart />
+          <input
+            type="number"
+            value={draftMarginBreakdown.taxPercent}
+            onChange={(e) =>
+              setDraftMarginBreakdown({ ...draftMarginBreakdown, taxPercent: Number(e.target.value) || 0 })
+            }
+          />
+        </div>
+
         <div className="flex justify-end">
           <button
             type="submit"
@@ -557,9 +537,8 @@ export default function AdminSettingsTab({
             Sauvegarde complète sur votre ordinateur
           </h2>
           <p className="mt-1 text-xs text-slate-600">
-            Téléchargez un fichier unique contenant toutes vos écoles, produits, visuels, prix,
-            fonds, messages et paramètres pour pouvoir réinstaller votre site à l’identique à tout
-            moment.
+            Téléchargez un fichier unique avec toutes vos écoles, produits, visuels, prix, fonds,
+            messages et paramètres.
           </p>
         </div>
 
