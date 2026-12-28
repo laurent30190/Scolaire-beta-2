@@ -34,6 +34,7 @@ import {
   loadSchoolProject,
   savePersistedUiSession,
   saveSchoolProject,
+  submitPartnerDateHold,
   subscribeToAllSchools,
   subscribeToCalendarHolds,
   subscribeToPrivateSettings,
@@ -52,6 +53,7 @@ import type {
   StepNumber,
   StudioCatalogSettings,
 } from './types';
+import { formatFrenchDateShort } from './utils/formatters';
 import { downloadSummaryPdf } from './utils/pdfGenerator';
 import {
   formatSeasonWithYear,
@@ -93,9 +95,9 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [allSchoolsAdmin, setAllSchoolsAdmin] = useState<AuthorizedSchool[]>([]);
   const [activeSchool, setActiveSchool] = useState<AuthorizedSchool | null>(null);
-  const [activeAccessRole, setActiveAccessRole] = useState<'school' | 'ape' | 'photographer'>(
-    'school'
-  );
+  const [activeAccessRole, setActiveAccessRole] = useState<
+    'school' | 'ape' | 'partner' | 'photographer'
+  >('school');
   const [demoMode, setDemoMode] = useState(false);
 
   const [adminGateOpen, setAdminGateOpen] = useState(false);
@@ -137,11 +139,21 @@ export default function App() {
   const [lastReference, setLastReference] = useState('');
   const [projectLoaded, setProjectLoaded] = useState(false);
 
+  // États spécifiques Partenaire Pro
+  const [partnerProposedSchool, setPartnerProposedSchool] = useState('');
+  const [partnerNotes, setPartnerNotes] = useState('');
+  const [partnerSubmitting, setPartnerSubmitting] = useState(false);
+  const [partnerSuccessRef, setPartnerSuccessRef] = useState('');
+  const [partnerError, setPartnerError] = useState('');
+
   const [messages, setMessages] = useState<SchoolMessage[]>([]);
   const [messagingOpen, setMessagingOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
   const saveTimerRef = useRef<number | null>(null);
+
+  const isPartnerView =
+    !demoMode && (activeAccessRole === 'partner' || activeSchool?.accountType === 'partner');
 
   useEffect(() => {
     const title = studioSettings.brandName?.trim() || 'Configurateur Photo Scolaire';
@@ -165,7 +177,12 @@ export default function App() {
           setIsAdmin(true);
           setAdminSessionToken('admin-unlocked');
         }
-      } else if ((persisted?.mode === 'school' || persisted?.mode === 'ape') && persisted.schoolId) {
+      } else if (
+        (persisted?.mode === 'school' ||
+          persisted?.mode === 'ape' ||
+          persisted?.mode === 'partner') &&
+        persisted.schoolId
+      ) {
         const school = await fetchAuthorizedSchoolById(persisted.schoolId);
         if (school) {
           setActiveSchool(school);
@@ -279,6 +296,10 @@ export default function App() {
       setProjectLoaded(demoMode);
       setMessages([]);
       setConfirmationStatus('none');
+      setPartnerProposedSchool('');
+      setPartnerNotes('');
+      setPartnerSuccessRef('');
+      setPartnerError('');
       return;
     }
 
@@ -303,6 +324,8 @@ export default function App() {
             saved.confirmationStatus ?? (saved.status === 'validated' ? 'pending' : 'none')
           );
           setLastReference(saved.lastReference || '');
+          setPartnerProposedSchool('');
+          setPartnerNotes(saved.notes || '');
 
           const loadedSeason = getActiveSeason(loadedDates, seasons, summerClosure);
           const mult = getSeasonMultiplier(loadedSeason);
@@ -340,6 +363,8 @@ export default function App() {
           setProjectStatus('draft');
           setConfirmationStatus('none');
           setLastReference('');
+          setPartnerProposedSchool('');
+          setPartnerNotes('');
         }
         setCurrentStep(1);
         setMaxVisitedStep(1);
@@ -363,7 +388,7 @@ export default function App() {
   }, [activeSchool?.id, demoMode]);
 
   useEffect(() => {
-    if (!activeSchool || !projectLoaded || showAdminConfig || demoMode) return;
+    if (!activeSchool || !projectLoaded || showAdminConfig || demoMode || isPartnerView) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = window.setTimeout(() => {
@@ -388,6 +413,7 @@ export default function App() {
     projectLoaded,
     showAdminConfig,
     demoMode,
+    isPartnerView,
     selectedDates,
     selectedBackdropId,
     selectedPackagingId,
@@ -458,11 +484,42 @@ export default function App() {
       setConfirmationStatus('none');
       setProjectStatus('draft');
     }
+    setPartnerSuccessRef('');
+    setPartnerError('');
     setSelectedDates((prev) => {
       const exists = prev.includes(isoDate);
       const next = exists ? prev.filter((d) => d !== isoDate) : [...prev, isoDate];
       return next.sort();
     });
+  };
+
+  const handlePartnerSubmitHold = async () => {
+    if (!activeSchool) return;
+    if (selectedDates.length === 0) {
+      setPartnerError('Veuillez sélectionner au moins une date libre (verte).');
+      return;
+    }
+    setPartnerError('');
+    setPartnerSubmitting(true);
+    try {
+      const res = await submitPartnerDateHold({
+        partner: activeSchool,
+        brandName: studioSettings.brandName,
+        selectedDates,
+        proposedSchoolName: partnerProposedSchool,
+        notes: partnerNotes,
+      });
+      setConfirmationStatus('pending');
+      setProjectStatus('validated');
+      setLastReference(res.reference);
+      setPartnerSuccessRef(res.reference);
+    } catch (err) {
+      setPartnerError(
+        err instanceof Error ? err.message : 'Impossible d’envoyer la pré-réservation.'
+      );
+    } finally {
+      setPartnerSubmitting(false);
+    }
   };
 
   const handleToggleProduct = (productId: string) => {
@@ -526,7 +583,7 @@ export default function App() {
   );
 
   const handleDownloadPdf = (referenceOverride?: string) => {
-    if (!activeSchool || demoMode) return;
+    if (!activeSchool || demoMode || isPartnerView) return;
     const activeItems = products.filter((p) => p.included);
     downloadSummaryPdf({
       reference: referenceOverride || lastReference || 'BROUILLON',
@@ -579,8 +636,10 @@ export default function App() {
     demoMode,
   ]);
 
-  const senderRole: 'school' | 'photographer' | 'ape' = isAdmin
+  const senderRole: 'school' | 'photographer' | 'ape' | 'partner' = isAdmin
     ? 'photographer'
+    : activeAccessRole === 'partner'
+    ? 'partner'
     : activeAccessRole === 'ape'
     ? 'ape'
     : 'school';
@@ -611,11 +670,12 @@ export default function App() {
             {studioSettings.brandName}
           </span>
 
+          {/* Aucun autre onglet visible pour les Partenaires Pro */}
           <nav
             aria-label="Étapes du configurateur"
             className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600"
           >
-            {activeSchool && !showAdminConfig
+            {activeSchool && !showAdminConfig && !isPartnerView
               ? TOP_NAV_STEPS.map((item) => {
                   const isReachable = item.step <= maxVisitedStep || item.step <= currentStep;
                   const isCurrent = currentStep === item.step;
@@ -643,7 +703,7 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             {!demoMode && <PWAInstallButton />}
 
-            {activeSchool && !showAdminConfig && apePermissions.canViewMessages && !demoMode && (
+            {activeSchool && !showAdminConfig && (isPartnerView || apePermissions.canViewMessages) && !demoMode && (
               <button
                 type="button"
                 onClick={() => setMessagingOpen(true)}
@@ -701,7 +761,7 @@ export default function App() {
           onPreviewSchool={(school) => {
             setDemoMode(false);
             setActiveSchool(school);
-            setActiveAccessRole('photographer');
+            setActiveAccessRole(school.accountType === 'partner' ? 'partner' : 'photographer');
             setShowAdminConfig(false);
           }}
         />
@@ -721,11 +781,104 @@ export default function App() {
           onAdminSelectPreviewSchool={(school) => {
             setDemoMode(false);
             setActiveSchool(school);
-            setActiveAccessRole('photographer');
-            savePersistedUiSession({ mode: 'school', schoolId: school.id });
+            setActiveAccessRole(school.accountType === 'partner' ? 'partner' : 'photographer');
+            savePersistedUiSession({
+              mode: school.accountType === 'partner' ? 'partner' : 'school',
+              schoolId: school.id,
+            });
           }}
           onOpenAdminConfig={handleOpenConfigGear}
         />
+      ) : isPartnerView ? (
+        /* VUE DÉDIÉE PARTENAIRE PRO : UNIQUEMENT CALENDRIER + MESSAGERIE */
+        <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                {activeSchool.schoolName}
+                {activeSchool.city ? ` · ${activeSchool.city}` : ''} · Espace Partenaire Pro
+              </p>
+              <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#1E3A8A]">
+                Calendrier &amp; Pré-réservation sous-traitance
+              </h1>
+            </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveSchool(null)}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Changer de compte
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-col lg:flex-row items-start gap-6">
+            <div className="w-full flex-1 min-w-0">
+              <Step4DateSelection
+                manualBookedDates={studioSettings.bookedDates}
+                pendingDates={pendingDates}
+                confirmedDates={confirmedDates}
+                schoolZone={activeSchoolZone}
+                confirmationStatus={confirmationStatus}
+                selectedDates={selectedDates}
+                onToggleDate={handleToggleDate}
+                seasons={seasons}
+                summerClosure={summerClosure}
+                partnerMode={true}
+                partnerProposedSchool={partnerProposedSchool}
+                onChangePartnerProposedSchool={setPartnerProposedSchool}
+                partnerNotes={partnerNotes}
+                onChangePartnerNotes={setPartnerNotes}
+                onSubmitPartnerHold={handlePartnerSubmitHold}
+                partnerSubmitting={partnerSubmitting}
+                partnerSuccessRef={partnerSuccessRef}
+                partnerError={partnerError}
+              />
+            </div>
+
+            <aside className="w-full lg:w-80 shrink-0 no-print">
+              <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+                <div className="pb-3 border-b border-slate-100">
+                  <h2 className="text-base font-bold text-[#1E3A8A]">Votre pré-réservation</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {activeSchool.schoolName}
+                    {activeSchool.city ? ` · ${activeSchool.city}` : ''}
+                  </p>
+                </div>
+
+                <div className="text-sm space-y-2">
+                  <p className="text-xs font-medium text-slate-500">Date(s) sélectionnée(s)</p>
+                  <p className="text-xs text-slate-700 font-medium tabular-nums">
+                    {selectedDates.length > 0
+                      ? selectedDates.map((d) => formatFrenchDateShort(d)).join(' · ')
+                      : 'Aucune date sélectionnée'}
+                  </p>
+                  {confirmationStatus === 'pending' && (
+                    <span className="inline-block rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1 text-xs font-semibold text-sky-800">
+                      En attente de confirmation
+                    </span>
+                  )}
+                  {confirmationStatus === 'confirmed' && (
+                    <span className="inline-block rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                      Prise de vue confirmée !
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMessagingOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <MessageSquare className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                  Messagerie photographe ({messages.length})
+                </button>
+              </div>
+            </aside>
+          </div>
+        </main>
       ) : (
         <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
@@ -893,7 +1046,7 @@ export default function App() {
         }}
       />
 
-      {activeSchool && apePermissions.canViewMessages && !demoMode && (
+      {activeSchool && (isPartnerView || apePermissions.canViewMessages) && !demoMode && (
         <MessagingDrawer
           isOpen={messagingOpen}
           onClose={() => setMessagingOpen(false)}
@@ -907,7 +1060,7 @@ export default function App() {
               ? `APE · ${activeSchool.schoolName}`
               : activeSchool.contactName || activeSchool.schoolName
           }
-          canSend={apePermissions.canSendMessages}
+          canSend={isPartnerView || apePermissions.canSendMessages}
           demoMode={demoMode}
         />
       )}
