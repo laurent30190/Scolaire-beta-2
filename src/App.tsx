@@ -35,6 +35,7 @@ import {
   savePersistedUiSession,
   saveSchoolProject,
   subscribeToAllSchools,
+  subscribeToCalendarHolds,
   subscribeToPrivateSettings,
   subscribeToProductImages,
   subscribeToSchoolMessages,
@@ -105,6 +106,8 @@ export default function App() {
     DEFAULT_STUDIO_SETTINGS
   );
   const [productImages, setProductImages] = useState<Record<string, string>>({});
+  const [pendingDates, setPendingDates] = useState<string[]>([]);
+  const [confirmedDates, setConfirmedDates] = useState<string[]>([]);
   const [privateSettings, setPrivateSettings] = useState<PhotographerPrivateSettings>(
     DEFAULT_PRIVATE_SETTINGS
   );
@@ -128,6 +131,9 @@ export default function App() {
   const [shootConditions, setShootConditions] =
     useState<ShootConditions>(DEFAULT_SHOOT_CONDITIONS);
   const [projectStatus, setProjectStatus] = useState<'draft' | 'validated'>('draft');
+  const [confirmationStatus, setConfirmationStatus] = useState<'none' | 'pending' | 'confirmed'>(
+    'none'
+  );
   const [lastReference, setLastReference] = useState('');
   const [projectLoaded, setProjectLoaded] = useState(false);
 
@@ -176,9 +182,14 @@ export default function App() {
     if (!user) return;
     const unsubSettings = subscribeToStudioSettings(setStudioSettings);
     const unsubImages = subscribeToProductImages(setProductImages);
+    const unsubHolds = subscribeToCalendarHolds((data) => {
+      setPendingDates(data.pendingDates);
+      setConfirmedDates(data.confirmedDates);
+    });
     return () => {
       unsubSettings();
       unsubImages();
+      unsubHolds();
     };
   }, [user]);
 
@@ -207,8 +218,6 @@ export default function App() {
     [activeSeason, selectedDates]
   );
 
-  // La remise saisonnière baisse le prix net photographe : les prix familles restent stables
-  // et la marge de l'école augmente automatiquement !
   useEffect(() => {
     const multiplier = getSeasonMultiplier(activeSeason);
     setProducts((prev) => {
@@ -269,6 +278,7 @@ export default function App() {
     if (!activeSchool || demoMode) {
       setProjectLoaded(demoMode);
       setMessages([]);
+      setConfirmationStatus('none');
       return;
     }
 
@@ -289,6 +299,9 @@ export default function App() {
             notes: saved.notes || '',
           });
           setProjectStatus(saved.status === 'validated' ? 'validated' : 'draft');
+          setConfirmationStatus(
+            saved.confirmationStatus ?? (saved.status === 'validated' ? 'pending' : 'none')
+          );
           setLastReference(saved.lastReference || '');
 
           const loadedSeason = getActiveSeason(loadedDates, seasons, summerClosure);
@@ -325,6 +338,7 @@ export default function App() {
           setSelectedDates([]);
           setShootConditions(DEFAULT_SHOOT_CONDITIONS);
           setProjectStatus('draft');
+          setConfirmationStatus('none');
           setLastReference('');
         }
         setCurrentStep(1);
@@ -361,6 +375,7 @@ export default function App() {
         shootConditions,
         products,
         status: projectStatus,
+        confirmationStatus,
         lastReference,
       }).catch(() => {});
     }, 900);
@@ -379,6 +394,7 @@ export default function App() {
     shootConditions,
     products,
     projectStatus,
+    confirmationStatus,
     lastReference,
   ]);
 
@@ -416,6 +432,7 @@ export default function App() {
     setActiveSchool(DEMO_SCHOOL);
     setActiveAccessRole('school');
     setSelectedDates([]);
+    setConfirmationStatus('none');
     setCurrentStep(1);
     setMaxVisitedStep(1);
   };
@@ -436,6 +453,11 @@ export default function App() {
   };
 
   const handleToggleDate = (isoDate: string) => {
+    if (confirmationStatus === 'confirmed') return;
+    if (confirmationStatus === 'pending') {
+      setConfirmationStatus('none');
+      setProjectStatus('draft');
+    }
     setSelectedDates((prev) => {
       const exists = prev.includes(isoDate);
       const next = exists ? prev.filter((d) => d !== isoDate) : [...prev, isoDate];
@@ -458,7 +480,9 @@ export default function App() {
   };
 
   const handleResetRecommended = () => {
-    setProducts((prev) => prev.map((p) => ({ ...p, schoolPrice: Math.max(p.netPrice, p.recommendedPrice) })));
+    setProducts((prev) =>
+      prev.map((p) => ({ ...p, schoolPrice: Math.max(p.netPrice, p.recommendedPrice) }))
+    );
   };
 
   const handleSelectAllProducts = () => {
@@ -484,6 +508,7 @@ export default function App() {
       }))
     );
     setProjectStatus('draft');
+    setConfirmationStatus('none');
     setResetModalOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -559,6 +584,8 @@ export default function App() {
     : activeAccessRole === 'ape'
     ? 'ape'
     : 'school';
+
+  const activeSchoolZone = activeSchool?.schoolZone ?? studioSettings.defaultSchoolZone ?? 'C';
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#475569] pb-24 lg:pb-16">
@@ -783,6 +810,10 @@ export default function App() {
               {currentStep === 4 && (
                 <Step4DateSelection
                   manualBookedDates={studioSettings.bookedDates}
+                  pendingDates={pendingDates}
+                  confirmedDates={confirmedDates}
+                  schoolZone={activeSchoolZone}
+                  confirmationStatus={confirmationStatus}
                   selectedDates={selectedDates}
                   onToggleDate={handleToggleDate}
                   seasons={seasons}
@@ -810,10 +841,12 @@ export default function App() {
                   onOpenMessaging={() => setMessagingOpen(true)}
                   onValidated={(ref) => {
                     setProjectStatus('validated');
+                    setConfirmationStatus('pending');
                     setLastReference(ref);
                   }}
                   activeSeason={activeSeason}
                   marginBreakdown={marginBreakdown}
+                  confirmationStatus={confirmationStatus}
                   canViewPrices={apePermissions.canViewPrices}
                   canValidate={apePermissions.canValidateProject}
                   canViewMessages={apePermissions.canViewMessages}
