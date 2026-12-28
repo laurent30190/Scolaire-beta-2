@@ -1,14 +1,38 @@
+import { doc, getDoc } from 'firebase/firestore';
 import { PHOTOGRAPHER_CONFIG } from '../config';
+import { db } from '../firebase';
 import { toISODateString } from '../utils/formatters';
 
 export interface CalendarAvailabilityResult {
   unavailableDates: Set<string>;
-  source: 'demo' | 'google-calendar' | 'ical-proxy';
+  source: 'demo' | 'google-calendar' | 'ical-proxy' | 'apps-script';
+}
+
+async function getAppsScriptConfig(): Promise<{ url: string; key: string } | null> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'emailConfig'));
+    if (snap.exists()) {
+      const data = snap.data() as {
+        googleAppsScriptUrl?: string;
+        googleAppsScriptKey?: string;
+      };
+      const url = (data.googleAppsScriptUrl || '').trim();
+      if (url) {
+        return {
+          url,
+          key: (data.googleAppsScriptKey || 'Lauser-Cal-2030').trim(),
+        };
+      }
+    }
+  } catch {
+    // Ignore si non connecté ou hors ligne
+  }
+  return null;
 }
 
 /**
- * Récupère uniquement les dates indisponibles ("YYYY-MM-DD") pour un mois donné,
- * combinées aux dates bloquées manuellement par le photographe dans Configuration.
+ * Récupère les dates indisponibles ("YYYY-MM-DD") pour un mois donné,
+ * depuis votre Google Calendar privé (via Google Apps Script) + dates bloquées manuellement.
  * Aucun titre ni détail d'événement n'est jamais exposé.
  */
 export async function getUnavailableDatesForMonth(
@@ -16,78 +40,40 @@ export async function getUnavailableDatesForMonth(
   monthIndex: number,
   manualBookedDates: string[] = []
 ): Promise<CalendarAvailabilityResult> {
-  const { googleCalendar } = PHOTOGRAPHER_CONFIG;
   const merged = new Set<string>(manualBookedDates);
 
+  // 1. Liaison prioritaire : votre Google Apps Script privé (Méthode A)
+  const scriptCfg = await getAppsScriptConfig();
+  if (scriptCfg) {
+    try {
+      const params = new URLSearchParams({
+        key: scriptCfg.key,
+        year: String(year),
+        month: String(monthIndex + 1),
+      });
+      const response = await fetch(`${scriptCfg.url}?${params.toString()}`);
+      if (response.ok) {
+        const data = (await response.json()) as { ok?: boolean; busyDates?: string[] };
+        if (data.ok && Array.isArray(data.busyDates)) {
+          data.busyDates.forEach((d) => merged.add(d));
+          return { unavailableDates: merged, source: 'apps-script' };
+        }
+      }
+    } catch (error) {
+      console.error('Erreur lecture Google Calendar (Apps Script) :', error);
+    }
+    return { unavailableDates: merged, source: 'apps-script' };
+  }
+
+  // 2. Repli mode démo si aucun lien Google Apps Script n'est encore configuré
+  const { googleCalendar } = PHOTOGRAPHER_CONFIG;
   if (googleCalendar.useDemoData) {
     const demoSet = generateDemoUnavailableDates(year, monthIndex);
     demoSet.forEach((d) => merged.add(d));
     return { unavailableDates: merged, source: 'demo' };
   }
 
-  if (googleCalendar.icalProxyEndpoint) {
-    try {
-      const params = new URLSearchParams({
-        year: String(year),
-        month: String(monthIndex + 1),
-      });
-      const response = await fetch(`${googleCalendar.icalProxyEndpoint}?${params.toString()}`);
-      if (!response.ok) throw new Error(`Erreur proxy iCal (${response.status})`);
-      const data = (await response.json()) as { busyDates?: string[] };
-      (data.busyDates ?? []).forEach((d) => merged.add(d));
-      return { unavailableDates: merged, source: 'ical-proxy' };
-    } catch (error) {
-      console.error('Erreur iCal proxy :', error);
-    }
-  }
-
-  const apiKey =
-    (import.meta.env.VITE_GOOGLE_CALENDAR_API_KEY as string | undefined) || googleCalendar.apiKey;
-
-  if (apiKey && googleCalendar.calendarId) {
-    try {
-      const startOfMonth = new Date(year, monthIndex, 1, 0, 0, 0);
-      const endOfMonth = new Date(year, monthIndex + 1, 0, 23, 59, 59);
-
-      const response = await fetch(
-        `https://www.googleapis.com/calendar/v3/freeBusy?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            timeMin: startOfMonth.toISOString(),
-            timeMax: endOfMonth.toISOString(),
-            timeZone: 'Europe/Paris',
-            items: [{ id: googleCalendar.calendarId }],
-          }),
-        }
-      );
-
-      if (response.ok) {
-        const data = (await response.json()) as {
-          calendars?: Record<string, { busy?: Array<{ start: string; end: string }> }>;
-        };
-        const busySlots = data.calendars?.[googleCalendar.calendarId]?.busy ?? [];
-        for (const slot of busySlots) {
-          const cursor = new Date(slot.start);
-          const end = new Date(slot.end);
-          cursor.setHours(0, 0, 0, 0);
-          end.setHours(0, 0, 0, 0);
-          while (cursor <= end) {
-            merged.add(toISODateString(cursor));
-            cursor.setDate(cursor.getDate() + 1);
-          }
-        }
-        return { unavailableDates: merged, source: 'google-calendar' };
-      }
-    } catch (error) {
-      console.error('Erreur Google Calendar freeBusy :', error);
-    }
-  }
-
-  const demoSet = generateDemoUnavailableDates(year, monthIndex);
-  demoSet.forEach((d) => merged.add(d));
-  return { unavailableDates: merged, source: 'demo' };
+  return { unavailableDates: merged, source: 'google-calendar' };
 }
 
 function generateDemoUnavailableDates(year: number, monthIndex: number): Set<string> {
