@@ -6,7 +6,7 @@ interface Step2PackagingProps {
   packagingOptions: PackagingOption[];
   selectedPackagingId: string;
   onSelectPackaging: (packagingId: string) => void;
-  studentCount: string;
+  studentCount?: string;
   demoMode?: boolean;
 }
 
@@ -14,15 +14,8 @@ export default function Step2Packaging({
   packagingOptions,
   selectedPackagingId,
   onSelectPackaging,
-  studentCount,
   demoMode = false,
 }: Step2PackagingProps) {
-  const parsedStudents = Number(studentCount);
-  const sampleOrders =
-    Number.isFinite(parsedStudents) && parsedStudents > 0
-      ? Math.round(parsedStudents * 0.75)
-      : 150;
-
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-6">
       <div className="pb-5 border-b border-slate-100">
@@ -30,8 +23,8 @@ export default function Step2Packaging({
           Choix du conditionnement des pochettes
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          La <strong>Pochette Éco simple</strong> est déjà comprise dans le prix des produits. Les
-          options en dessous réduisent le coût et augmentent la marge de l’école.
+          La <strong>Pochette Éco simple</strong> est déjà comprise dans le prix des produits
+          (0,00 €). Les options en dessous réduisent le coût et augmentent la marge de l’école.
         </p>
       </div>
 
@@ -40,7 +33,6 @@ export default function Step2Packaging({
           const isSelected = selectedPackagingId === option.id;
           const isIncluded = option.unitCost === 0;
           const isCheaper = option.unitCost < 0;
-          const estimatedDelta = Math.abs(option.unitCost) * sampleOrders;
 
           return (
             <button
@@ -129,12 +121,6 @@ export default function Step2Packaging({
                         ? `-${formatEuro(Math.abs(option.unitCost))}`
                         : `+${formatEuro(option.unitCost)}`}
                     </span>
-                    {!isIncluded && (
-                      <span className="mt-0.5 block text-xs text-slate-500 tabular-nums">
-                        soit {isCheaper ? '+' : '-'}
-                        {formatEuro(estimatedDelta)} pour ~{sampleOrders} cdes
-                      </span>
-                    )}
                   </>
                 )}
               </div>
