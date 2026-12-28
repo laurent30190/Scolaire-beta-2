@@ -10,6 +10,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
@@ -27,6 +28,7 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   ApePermissions,
   AuthorizedSchool,
+  CalendarHoldDoc,
   CatalogSelectionEntry,
   ConfiguredProduct,
   InvisiblePdfDispatch,
@@ -35,12 +37,13 @@ import type {
   PhotographerPrivateSettings,
   SchoolMessage,
   SchoolProjectDoc,
+  SchoolZone,
   ShootConditions,
   StudioBackdrop,
   StudioCatalogSettings,
 } from '../types';
 import { formatEuro } from '../utils/formatters';
-import { sendEmailViaEmailJS } from './emailService';
+import { createCalendarEventViaAppsScript, sendEmailViaEmailJS } from './emailService';
 
 const UI_SESSION_KEY = 'scolaire_ui_session_v1';
 
@@ -109,13 +112,8 @@ export function generateDocId(prefix: string): string {
   return `${prefix}_${rand}`;
 }
 
-// ============================================================================
-// 0. CONNEXION ANONYME SILENCIEUSE & ACCÈS PAR CODE (PERSISTANT AU RECHARGEMENT)
-// ============================================================================
 export async function ensureAnonymousSession(): Promise<User> {
-  if (auth.currentUser) {
-    return auth.currentUser;
-  }
+  if (auth.currentUser) return auth.currentUser;
   const cred = await signInAnonymously(auth);
   return cred.user;
 }
@@ -123,9 +121,7 @@ export async function ensureAnonymousSession(): Promise<User> {
 export async function unlockPhotographerWithCode(code: string): Promise<string> {
   const user = await ensureAnonymousSession();
   const cleanCode = code.trim();
-  if (!cleanCode) {
-    throw new Error('Veuillez saisir votre code.');
-  }
+  if (!cleanCode) throw new Error('Veuillez saisir votre code.');
   try {
     await setDoc(doc(db, 'adminSessions', user.uid), {
       code: cleanCode,
@@ -155,24 +151,15 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
 }> {
   const user = await ensureAnonymousSession();
   const codeKey = code.trim().toUpperCase();
-  if (!codeKey) {
-    throw new Error('Veuillez saisir votre code d’accès.');
-  }
+  if (!codeKey) throw new Error('Veuillez saisir votre code d’accès.');
 
   const codeSnap = await getDoc(doc(db, 'accessCodes', codeKey));
   if (!codeSnap.exists()) {
     throw new Error('Code inconnu. Vérifiez le code remis par votre photographe.');
   }
 
-  const codeData = codeSnap.data() as {
-    schoolId: string;
-    role: 'school' | 'ape';
-    active: boolean;
-  };
-
-  if (!codeData.active) {
-    throw new Error('Cet accès établissement est actuellement suspendu.');
-  }
+  const codeData = codeSnap.data() as { schoolId: string; role: 'school' | 'ape'; active: boolean };
+  if (!codeData.active) throw new Error('Cet accès établissement est actuellement suspendu.');
 
   await setDoc(doc(db, 'schoolSessions', user.uid), {
     codeKey,
@@ -182,18 +169,10 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
   });
 
   const schoolSnap = await getDoc(doc(db, 'schools', codeData.schoolId));
-  if (!schoolSnap.exists()) {
-    throw new Error('Établissement introuvable.');
-  }
+  if (!schoolSnap.exists()) throw new Error('Établissement introuvable.');
 
-  const school = {
-    id: schoolSnap.id,
-    ...(schoolSnap.data() as Omit<AuthorizedSchool, 'id'>),
-  };
-
-  if (!school.active) {
-    throw new Error('Cet accès établissement est suspendu.');
-  }
+  const school = { id: schoolSnap.id, ...(schoolSnap.data() as Omit<AuthorizedSchool, 'id'>) };
+  if (!school.active) throw new Error('Cet accès établissement est suspendu.');
   if (codeData.role === 'ape' && !school.apeEnabled) {
     throw new Error('Le compte APE n’est pas activé pour cette école.');
   }
@@ -202,16 +181,11 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
   return { school, role: codeData.role };
 }
 
-export async function fetchAuthorizedSchoolById(
-  schoolId: string
-): Promise<AuthorizedSchool | null> {
+export async function fetchAuthorizedSchoolById(schoolId: string): Promise<AuthorizedSchool | null> {
   try {
     const snap = await getDoc(doc(db, 'schools', schoolId));
     if (!snap.exists()) return null;
-    const school = {
-      id: snap.id,
-      ...(snap.data() as Omit<AuthorizedSchool, 'id'>),
-    };
+    const school = { id: snap.id, ...(snap.data() as Omit<AuthorizedSchool, 'id'>) };
     return school.active ? school : null;
   } catch {
     return null;
@@ -224,14 +198,10 @@ export async function clearSessionsOnLogout(): Promise<void> {
   if (!user) return;
   try {
     await deleteDoc(doc(db, 'schoolSessions', user.uid));
-  } catch {
-    // ignore
-  }
+  } catch {}
   try {
     await deleteDoc(doc(db, 'adminSessions', user.uid));
-  } catch {
-    // ignore
-  }
+  } catch {}
 }
 
 // ============================================================================
@@ -240,37 +210,25 @@ export async function clearSessionsOnLogout(): Promise<void> {
 export async function ensureStudioSettingsSeeded(): Promise<void> {
   try {
     const studioRef = doc(db, 'settings', 'studio');
-    const studioSnap = await getDoc(studioRef);
-    if (!studioSnap.exists()) {
-      await setDoc(studioRef, {
-        ...DEFAULT_STUDIO_SETTINGS,
-        updatedAt: serverTimestamp(),
-      });
+    if (!(await getDoc(studioRef)).exists()) {
+      await setDoc(studioRef, { ...DEFAULT_STUDIO_SETTINGS, updatedAt: serverTimestamp() });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/studio');
   }
-
   try {
     const privateRef = doc(db, 'settings', 'private');
-    const privateSnap = await getDoc(privateRef);
-    if (!privateSnap.exists()) {
-      await setDoc(privateRef, {
-        ...DEFAULT_PRIVATE_SETTINGS,
-        updatedAt: serverTimestamp(),
-      });
+    if (!(await getDoc(privateRef)).exists()) {
+      await setDoc(privateRef, { ...DEFAULT_PRIVATE_SETTINGS, updatedAt: serverTimestamp() });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/private');
   }
 }
 
-export function subscribeToStudioSettings(
-  onData: (settings: StudioCatalogSettings) => void
-): Unsubscribe {
-  const ref = doc(db, 'settings', 'studio');
+export function subscribeToStudioSettings(onData: (settings: StudioCatalogSettings) => void): Unsubscribe {
   return onSnapshot(
-    ref,
+    doc(db, 'settings', 'studio'),
     (snap) => {
       if (snap.exists()) {
         const data = snap.data() as Partial<StudioCatalogSettings>;
@@ -282,18 +240,14 @@ export function subscribeToStudioSettings(
             typeof data.defaultNetRatio === 'number'
               ? data.defaultNetRatio
               : DEFAULT_STUDIO_SETTINGS.defaultNetRatio,
+          defaultSchoolZone: data.defaultSchoolZone ?? 'C',
           products: Array.isArray(data.products) ? data.products : DEFAULT_STUDIO_SETTINGS.products,
           packagingOptions: Array.isArray(data.packagingOptions)
             ? data.packagingOptions
             : DEFAULT_STUDIO_SETTINGS.packagingOptions,
-          backdrops: Array.isArray(data.backdrops)
-            ? data.backdrops
-            : DEFAULT_STUDIO_SETTINGS.backdrops,
+          backdrops: Array.isArray(data.backdrops) ? data.backdrops : DEFAULT_STUDIO_SETTINGS.backdrops,
           bookedDates: Array.isArray(data.bookedDates) ? data.bookedDates : [],
-          seasons:
-            Array.isArray(data.seasons) && data.seasons.length === 3
-              ? data.seasons
-              : DEFAULT_SEASONS,
+          seasons: Array.isArray(data.seasons) && data.seasons.length === 3 ? data.seasons : DEFAULT_SEASONS,
           summerClosure: data.summerClosure ?? DEFAULT_SUMMER_CLOSURE,
           customBackdropGuide: data.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE,
           marginBreakdown: data.marginBreakdown ?? DEFAULT_MARGIN_BREAKDOWN,
@@ -303,22 +257,18 @@ export function subscribeToStudioSettings(
         onData(DEFAULT_STUDIO_SETTINGS);
       }
     },
-    () => {
-      onData(DEFAULT_STUDIO_SETTINGS);
-    }
+    () => onData(DEFAULT_STUDIO_SETTINGS)
   );
 }
 
-export async function saveStudioSettings(
-  settings: Omit<StudioCatalogSettings, 'updatedAt'>
-): Promise<void> {
-  const path = 'settings/studio';
+export async function saveStudioSettings(settings: Omit<StudioCatalogSettings, 'updatedAt'>): Promise<void> {
   try {
     await setDoc(doc(db, 'settings', 'studio'), {
       brandName: settings.brandName.trim().slice(0, 100) || DEFAULT_STUDIO_SETTINGS.brandName,
       studioSubtitle: settings.studioSubtitle.trim().slice(0, 160),
       contactPhone: settings.contactPhone.trim().slice(0, 40),
       defaultNetRatio: Math.min(1, Math.max(0.05, Number(settings.defaultNetRatio) || 0.6)),
+      defaultSchoolZone: settings.defaultSchoolZone ?? 'C',
       products: settings.products.slice(0, 100).map(({ imageUrl: _img, ...rest }) => rest),
       packagingOptions: settings.packagingOptions.slice(0, 30),
       backdrops: settings.backdrops.slice(0, 30).map((b) => {
@@ -340,28 +290,22 @@ export async function saveStudioSettings(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, 'settings/studio');
   }
 }
 
-export function subscribeToProductImages(
-  onData: (imagesMap: Record<string, string>) => void
-): Unsubscribe {
+export function subscribeToProductImages(onData: (imagesMap: Record<string, string>) => void): Unsubscribe {
   return onSnapshot(
     collection(db, 'productImages'),
     (snap) => {
       const map: Record<string, string> = {};
       snap.docs.forEach((d) => {
         const data = d.data() as { imageUrl?: string };
-        if (typeof data.imageUrl === 'string' && data.imageUrl.trim()) {
-          map[d.id] = data.imageUrl;
-        }
+        if (typeof data.imageUrl === 'string' && data.imageUrl.trim()) map[d.id] = data.imageUrl;
       });
       onData(map);
     },
-    () => {
-      onData({});
-    }
+    () => onData({})
   );
 }
 
@@ -374,28 +318,18 @@ export async function saveProductImage(productId: string, imageUrl: string): Pro
     trimmed.startsWith('data:image/')
       ? trimmed
       : '';
-
   const ref = doc(db, 'productImages', productId);
   try {
-    if (!safeUrl) {
-      await deleteDoc(ref);
-    } else {
-      await setDoc(ref, {
-        imageUrl: safeUrl,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    if (!safeUrl) await deleteDoc(ref);
+    else await setDoc(ref, { imageUrl: safeUrl, updatedAt: serverTimestamp() });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `productImages/${productId}`);
   }
 }
 
-export function subscribeToPrivateSettings(
-  onData: (settings: PhotographerPrivateSettings) => void
-): Unsubscribe {
-  const ref = doc(db, 'settings', 'private');
+export function subscribeToPrivateSettings(onData: (settings: PhotographerPrivateSettings) => void): Unsubscribe {
   return onSnapshot(
-    ref,
+    doc(db, 'settings', 'private'),
     (snap) => {
       if (snap.exists()) {
         const data = snap.data() as Partial<PhotographerPrivateSettings>;
@@ -404,6 +338,8 @@ export function subscribeToPrivateSettings(
           googleCalendarId: data.googleCalendarId ?? '',
           googleCalendarUseDemo:
             typeof data.googleCalendarUseDemo === 'boolean' ? data.googleCalendarUseDemo : true,
+          googleAppsScriptUrl: data.googleAppsScriptUrl ?? '',
+          googleAppsScriptKey: data.googleAppsScriptKey || 'Lauser-Cal-2030',
           adminCode: data.adminCode || 'Lauser-2030',
           emailjsServiceId: data.emailjsServiceId ?? '',
           emailjsTemplateId: data.emailjsTemplateId ?? '',
@@ -414,9 +350,7 @@ export function subscribeToPrivateSettings(
         onData(DEFAULT_PRIVATE_SETTINGS);
       }
     },
-    () => {
-      onData(DEFAULT_PRIVATE_SETTINGS);
-    }
+    () => onData(DEFAULT_PRIVATE_SETTINGS)
   );
 }
 
@@ -424,8 +358,9 @@ export async function savePrivateSettings(
   settings: Omit<PhotographerPrivateSettings, 'updatedAt'>,
   _adminSessionToken?: string | null
 ): Promise<void> {
-  const path = 'settings/private';
   const cleanEmail = settings.notificationEmail.trim().slice(0, 160);
+  const googleAppsScriptUrl = (settings.googleAppsScriptUrl || '').trim();
+  const googleAppsScriptKey = (settings.googleAppsScriptKey || 'Lauser-Cal-2030').trim();
   const emailjsServiceId = (settings.emailjsServiceId || '').trim();
   const emailjsTemplateId = (settings.emailjsTemplateId || '').trim();
   const emailjsPublicKey = (settings.emailjsPublicKey || '').trim();
@@ -436,6 +371,8 @@ export async function savePrivateSettings(
       notificationEmail: cleanEmail,
       googleCalendarId: settings.googleCalendarId.trim().slice(0, 200),
       googleCalendarUseDemo: Boolean(settings.googleCalendarUseDemo),
+      googleAppsScriptUrl,
+      googleAppsScriptKey,
       adminCode,
       emailjsServiceId,
       emailjsTemplateId,
@@ -445,69 +382,185 @@ export async function savePrivateSettings(
 
     await setDoc(doc(db, 'settings', 'emailConfig'), {
       notificationEmail: cleanEmail,
+      googleAppsScriptUrl,
+      googleAppsScriptKey,
       emailjsServiceId,
       emailjsTemplateId,
       emailjsPublicKey,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, 'settings/private');
   }
 }
 
-async function getEmailRuntimeConfig(): Promise<{
-  notificationEmail: string;
-  emailjsServiceId: string;
-  emailjsTemplateId: string;
-  emailjsPublicKey: string;
-}> {
+async function getEmailRuntimeConfig() {
   try {
     const snap = await getDoc(doc(db, 'settings', 'emailConfig'));
     if (snap.exists()) {
       const d = snap.data() as Record<string, string>;
       return {
         notificationEmail: d.notificationEmail || 'lsphotopro30@gmail.com',
-        emailjsServiceId: d.emailjsServiceId || '',
-        emailjsTemplateId: d.emailjsTemplateId || '',
-        emailjsPublicKey: d.emailjsPublicKey || '',
+        googleAppsScriptUrl: d.googleAppsScriptUrl || '',
+        googleAppsScriptKey: d.googleAppsScriptKey || 'Lauser-Cal-2030',
+        serviceId: d.emailjsServiceId || '',
+        templateId: d.emailjsTemplateId || '',
+        publicKey: d.emailjsPublicKey || '',
       };
     }
-  } catch {
-    // ignore
-  }
+  } catch {}
   return {
     notificationEmail: 'lsphotopro30@gmail.com',
-    emailjsServiceId: '',
-    emailjsTemplateId: '',
-    emailjsPublicKey: '',
+    googleAppsScriptUrl: '',
+    googleAppsScriptKey: 'Lauser-Cal-2030',
+    serviceId: '',
+    templateId: '',
+    publicKey: '',
   };
 }
 
 // ============================================================================
-// 2. AUTHORIZED SCHOOLS MANAGEMENT (+ APE ACCOUNT)
+// 2. CALENDAR HOLDS (BLEU = EN ATTENTE, ROUGE = CONFIRMÉ)
 // ============================================================================
-export function subscribeToAllSchools(
-  onData: (schools: AuthorizedSchool[]) => void
+export function subscribeToCalendarHolds(
+  onData: (data: {
+    pendingDates: string[];
+    confirmedDates: string[];
+    holdsBySchool: Record<string, CalendarHoldDoc>;
+  }) => void
 ): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'calendarHolds'),
+    (snap) => {
+      const pendingSet = new Set<string>();
+      const confirmedSet = new Set<string>();
+      const holdsBySchool: Record<string, CalendarHoldDoc> = {};
+
+      snap.docs.forEach((d) => {
+        const docData = d.data() as Partial<CalendarHoldDoc>;
+        const dates = Array.isArray(docData.dates) ? docData.dates : [];
+        const status = docData.status === 'confirmed' ? 'confirmed' : 'pending';
+        holdsBySchool[d.id] = { schoolId: d.id, dates, status, updatedAt: docData.updatedAt ?? null };
+        dates.forEach((iso) => {
+          if (status === 'confirmed') confirmedSet.add(iso);
+          else pendingSet.add(iso);
+        });
+      });
+
+      onData({
+        pendingDates: Array.from(pendingSet),
+        confirmedDates: Array.from(confirmedSet),
+        holdsBySchool,
+      });
+    },
+    () => onData({ pendingDates: [], confirmedDates: [], holdsBySchool: {} })
+  );
+}
+
+export function subscribeToAllProjects(
+  onData: (projectsMap: Record<string, SchoolProjectDoc>) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'projects'),
+    (snap) => {
+      const map: Record<string, SchoolProjectDoc> = {};
+      snap.docs.forEach((d) => {
+        map[d.id] = d.data() as SchoolProjectDoc;
+      });
+      onData(map);
+    },
+    () => onData({})
+  );
+}
+
+export async function confirmSchoolShootBooking(params: {
+  school: AuthorizedSchool;
+  dates: string[];
+  brandName: string;
+}): Promise<{ calendarCreated: boolean; emailSent: boolean }> {
+  const { school, dates, brandName } = params;
+
+  await setDoc(doc(db, 'calendarHolds', school.id), {
+    schoolId: school.id,
+    dates,
+    status: 'confirmed',
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await updateDoc(doc(db, 'projects', school.id), {
+      confirmationStatus: 'confirmed',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {}
+
+  const cfg = await getEmailRuntimeConfig();
+  const calendarCreated = await createCalendarEventViaAppsScript(
+    { googleAppsScriptUrl: cfg.googleAppsScriptUrl, googleAppsScriptKey: cfg.googleAppsScriptKey },
+    {
+      title: `Photo scolaire — ${school.schoolName}`,
+      dates,
+      description: [
+        `Établissement : ${school.schoolName} (${school.city})`,
+        `Contact : ${school.contactName} · ${school.authorizedEmail} · ${school.phone}`,
+      ].join('\n'),
+    }
+  );
+
+  await sendImmutableMessage({
+    school,
+    senderRole: 'photographer',
+    senderName: brandName,
+    body: `Bonne nouvelle ! La prise de vue pour ${school.schoolName} est officiellement confirmée pour le(s) : ${dates.join(', ')}.`,
+    messageType: 'chat',
+  });
+
+  return { calendarCreated, emailSent: Boolean(cfg.googleAppsScriptUrl || cfg.serviceId) };
+}
+
+export async function releaseSchoolShootBooking(params: {
+  school: AuthorizedSchool;
+  dates: string[];
+  brandName: string;
+}): Promise<void> {
+  const { school, dates, brandName } = params;
+  try {
+    await deleteDoc(doc(db, 'calendarHolds', school.id));
+  } catch {}
+  try {
+    await updateDoc(doc(db, 'projects', school.id), {
+      status: 'draft',
+      confirmationStatus: 'none',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {}
+
+  if (dates.length > 0) {
+    await sendImmutableMessage({
+      school,
+      senderRole: 'photographer',
+      senderName: brandName,
+      body: `Les dates demandées (${dates.join(', ')}) ne sont malheureusement pas disponibles. Merci d'en sélectionner de nouvelles sur le calendrier.`,
+      messageType: 'chat',
+    });
+  }
+}
+
+// ============================================================================
+// 3. AUTHORIZED SCHOOLS MANAGEMENT (+ APE + ZONE)
+// ============================================================================
+export function subscribeToAllSchools(onData: (schools: AuthorizedSchool[]) => void): Unsubscribe {
   const q = query(collection(db, 'schools'), orderBy('schoolName', 'asc'));
   return onSnapshot(
     q,
     (snap) => {
-      const list: AuthorizedSchool[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<AuthorizedSchool, 'id'>),
-      }));
-      onData(list);
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuthorizedSchool, 'id'>) })));
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'schools');
-    }
+    (error) => handleFirestoreError(error, OperationType.LIST, 'schools')
   );
 }
 
-export async function findAuthorizedSchoolsForEmail(
-  email: string
-): Promise<AuthorizedSchool[]> {
+export async function findAuthorizedSchoolsForEmail(email: string): Promise<AuthorizedSchool[]> {
   const normalized = email.trim().toLowerCase();
   try {
     const q = query(
@@ -516,10 +569,7 @@ export async function findAuthorizedSchoolsForEmail(
       where('active', '==', true)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<AuthorizedSchool, 'id'>),
-    }));
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuthorizedSchool, 'id'>) }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'schools');
   }
@@ -535,6 +585,7 @@ export async function createAuthorizedSchool(input: {
   studentCount: string;
   accessCode: string;
   active: boolean;
+  schoolZone?: SchoolZone;
   apeEnabled?: boolean;
   apeCode?: string;
   apeEmail?: string;
@@ -545,7 +596,6 @@ export async function createAuthorizedSchool(input: {
   const accessCode = input.accessCode.trim().toUpperCase().slice(0, 40);
   const apeEnabled = Boolean(input.apeEnabled);
   const apeCode = apeEnabled && input.apeCode ? input.apeCode.trim().toUpperCase().slice(0, 40) : '';
-  const apePermissions = input.apePermissions ?? DEFAULT_APE_PERMISSIONS;
 
   try {
     const batch = writeBatch(db);
@@ -559,10 +609,11 @@ export async function createAuthorizedSchool(input: {
       studentCount: input.studentCount.trim().slice(0, 20),
       accessCode,
       active: Boolean(input.active),
+      schoolZone: input.schoolZone ?? 'C',
       apeEnabled,
       apeCode,
       apeEmail: (input.apeEmail || '').trim().toLowerCase().slice(0, 160),
-      apePermissions,
+      apePermissions: input.apePermissions ?? DEFAULT_APE_PERMISSIONS,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -575,7 +626,6 @@ export async function createAuthorizedSchool(input: {
         updatedAt: serverTimestamp(),
       });
     }
-
     if (apeEnabled && apeCode && apeCode !== accessCode) {
       batch.set(doc(db, 'accessCodes', apeCode), {
         schoolId,
@@ -584,7 +634,6 @@ export async function createAuthorizedSchool(input: {
         updatedAt: serverTimestamp(),
       });
     }
-
     await batch.commit();
     return schoolId;
   } catch (error) {
@@ -614,6 +663,7 @@ export async function updateAuthorizedSchool(
       studentCount: school.studentCount.trim().slice(0, 20),
       accessCode,
       active: Boolean(school.active),
+      schoolZone: school.schoolZone ?? 'C',
       apeEnabled,
       apeCode,
       apeEmail: (school.apeEmail || '').trim().toLowerCase().slice(0, 160),
@@ -627,7 +677,6 @@ export async function updateAuthorizedSchool(
     if (prevSchool?.apeCode && prevSchool.apeCode.toUpperCase() !== apeCode) {
       batch.delete(doc(db, 'accessCodes', prevSchool.apeCode.toUpperCase()));
     }
-
     if (accessCode) {
       batch.set(doc(db, 'accessCodes', accessCode), {
         schoolId: school.id,
@@ -636,7 +685,6 @@ export async function updateAuthorizedSchool(
         updatedAt: serverTimestamp(),
       });
     }
-
     if (apeEnabled && apeCode && apeCode !== accessCode) {
       batch.set(doc(db, 'accessCodes', apeCode), {
         schoolId: school.id,
@@ -645,7 +693,6 @@ export async function updateAuthorizedSchool(
         updatedAt: serverTimestamp(),
       });
     }
-
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `schools/${school.id}`);
@@ -656,12 +703,9 @@ export async function deleteAuthorizedSchool(school: AuthorizedSchool): Promise<
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'schools', school.id));
-    if (school.accessCode) {
-      batch.delete(doc(db, 'accessCodes', school.accessCode.trim().toUpperCase()));
-    }
-    if (school.apeCode) {
-      batch.delete(doc(db, 'accessCodes', school.apeCode.trim().toUpperCase()));
-    }
+    batch.delete(doc(db, 'calendarHolds', school.id));
+    if (school.accessCode) batch.delete(doc(db, 'accessCodes', school.accessCode.trim().toUpperCase()));
+    if (school.apeCode) batch.delete(doc(db, 'accessCodes', school.apeCode.trim().toUpperCase()));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `schools/${school.id}`);
@@ -669,13 +713,12 @@ export async function deleteAuthorizedSchool(school: AuthorizedSchool): Promise<
 }
 
 // ============================================================================
-// 3. SCHOOL PROJECT STATE
+// 4. SCHOOL PROJECT STATE
 // ============================================================================
 export async function loadSchoolProject(schoolId: string): Promise<SchoolProjectDoc | null> {
   try {
     const snap = await getDoc(doc(db, 'projects', schoolId));
-    if (!snap.exists()) return null;
-    return snap.data() as SchoolProjectDoc;
+    return snap.exists() ? (snap.data() as SchoolProjectDoc) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `projects/${schoolId}`);
   }
@@ -689,6 +732,7 @@ export async function saveSchoolProject(params: {
   shootConditions: ShootConditions;
   products: ConfiguredProduct[];
   status: 'draft' | 'validated';
+  confirmationStatus?: 'none' | 'pending' | 'confirmed';
   lastReference: string;
 }): Promise<void> {
   const path = `projects/${params.school.id}`;
@@ -701,48 +745,31 @@ export async function saveSchoolProject(params: {
   try {
     const ref = doc(db, 'projects', params.school.id);
     const existingSnap = await getDoc(ref);
+    const existingData = existingSnap.exists() ? (existingSnap.data() as SchoolProjectDoc) : null;
 
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data() as SchoolProjectDoc;
-      await setDoc(ref, {
-        schoolId: params.school.id,
-        authorizedEmail: existingData.authorizedEmail,
-        selectedDates: params.selectedDates.slice(0, 30),
-        selectedBackdropId: params.selectedBackdropId.slice(0, 80),
-        selectedPackagingId: params.selectedPackagingId.slice(0, 80),
-        siblings: params.shootConditions.siblings,
-        accessHours: params.shootConditions.accessHours.trim().slice(0, 200),
-        notes: params.shootConditions.notes.trim().slice(0, 2000),
-        catalogSelections,
-        status: params.status,
-        lastReference: params.lastReference.slice(0, 40),
-        createdAt: existingData.createdAt,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        schoolId: params.school.id,
-        authorizedEmail: params.school.authorizedEmail.trim().toLowerCase(),
-        selectedDates: params.selectedDates.slice(0, 30),
-        selectedBackdropId: params.selectedBackdropId.slice(0, 80),
-        selectedPackagingId: params.selectedPackagingId.slice(0, 80),
-        siblings: params.shootConditions.siblings,
-        accessHours: params.shootConditions.accessHours.trim().slice(0, 200),
-        notes: params.shootConditions.notes.trim().slice(0, 2000),
-        catalogSelections,
-        status: params.status,
-        lastReference: params.lastReference.slice(0, 40),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await setDoc(ref, {
+      schoolId: params.school.id,
+      authorizedEmail: existingData?.authorizedEmail || params.school.authorizedEmail.trim().toLowerCase(),
+      selectedDates: params.selectedDates.slice(0, 30),
+      selectedBackdropId: params.selectedBackdropId.slice(0, 80),
+      selectedPackagingId: params.selectedPackagingId.slice(0, 80),
+      siblings: params.shootConditions.siblings,
+      accessHours: params.shootConditions.accessHours.trim().slice(0, 200),
+      notes: params.shootConditions.notes.trim().slice(0, 2000),
+      catalogSelections,
+      status: params.status,
+      confirmationStatus: params.confirmationStatus ?? existingData?.confirmationStatus ?? 'none',
+      lastReference: params.lastReference.slice(0, 40),
+      createdAt: existingData?.createdAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
 // ============================================================================
-// 4. MESSAGERIE IMMUABLE + PIÈCES JOINTES + NOTIFICATION INSTANTANÉE
+// 5. MESSAGERIE + NOTIFICATIONS GMAIL INSTANTANÉES
 // ============================================================================
 export function subscribeToSchoolMessages(
   schoolId: string,
@@ -750,21 +777,13 @@ export function subscribeToSchoolMessages(
   _isAdminMode: boolean,
   onData: (messages: SchoolMessage[]) => void
 ): Unsubscribe {
-  const colRef = collection(db, 'schools', schoolId, 'messages');
-  const q = query(colRef, orderBy('createdAt', 'asc'));
-
+  const q = query(collection(db, 'schools', schoolId, 'messages'), orderBy('createdAt', 'asc'));
   return onSnapshot(
     q,
     (snap) => {
-      const msgs: SchoolMessage[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SchoolMessage, 'id'>),
-      }));
-      onData(msgs);
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolMessage, 'id'>) })));
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, `schools/${schoolId}/messages`);
-    }
+    (error) => handleFirestoreError(error, OperationType.LIST, `schools/${schoolId}/messages`)
   );
 }
 
@@ -778,13 +797,10 @@ export async function sendImmutableMessage(params: {
 }): Promise<string> {
   const user = await ensureAnonymousSession();
   const trimmed = params.body.trim().slice(0, 3000);
-  if (!trimmed && !params.attachment) {
-    throw new Error('Le message ne peut pas être vide.');
-  }
+  if (!trimmed && !params.attachment) throw new Error('Le message ne peut pas être vide.');
 
   const finalBody = trimmed || (params.attachment ? `Pièce jointe : ${params.attachment.name}` : '');
   const messageId = generateDocId('msg');
-  const path = `schools/${params.school.id}/messages/${messageId}`;
 
   try {
     await setDoc(doc(db, 'schools', params.school.id, 'messages', messageId), {
@@ -802,32 +818,25 @@ export async function sendImmutableMessage(params: {
 
     if ((params.messageType ?? 'chat') === 'chat') {
       const emailCfg = await getEmailRuntimeConfig();
-      const ejsConfig = {
-        serviceId: emailCfg.emailjsServiceId,
-        templateId: emailCfg.emailjsTemplateId,
-        publicKey: emailCfg.emailjsPublicKey,
-      };
-      const attachmentNote = params.attachment
-        ? `\n\n[Pièce jointe envoyée : ${params.attachment.name}]`
-        : '';
+      const attachmentNote = params.attachment ? `\n\n[Pièce jointe : ${params.attachment.name}]` : '';
 
       if (params.senderRole === 'photographer') {
         if (params.school.authorizedEmail) {
-          void sendEmailViaEmailJS(ejsConfig, {
+          void sendEmailViaEmailJS(emailCfg, {
             toEmail: params.school.authorizedEmail,
-            subject: `[Photo Scolaire] Réponse de votre photographe — ${params.school.schoolName}`,
-            message: `Bonjour ${params.school.contactName || ''},\n\nVotre photographe vous a répondu sur votre configurateur :\n\n"${finalBody}"${attachmentNote}\n\nCode d'accès école : ${params.school.accessCode}`,
+            subject: `[Photo Scolaire] Message de votre photographe — ${params.school.schoolName}`,
+            message: `Bonjour ${params.school.contactName || ''},\n\nVotre photographe vous a écrit :\n\n"${finalBody}"${attachmentNote}\n\nCode d'accès école : ${params.school.accessCode}`,
           });
         }
         if (params.school.apeEnabled && params.school.apeEmail) {
-          void sendEmailViaEmailJS(ejsConfig, {
+          void sendEmailViaEmailJS(emailCfg, {
             toEmail: params.school.apeEmail,
-            subject: `[Photo Scolaire APE] Réponse du photographe — ${params.school.schoolName}`,
-            message: `Bonjour,\n\nVotre photographe a répondu sur l'espace de ${params.school.schoolName} :\n\n"${finalBody}"${attachmentNote}`,
+            subject: `[Photo Scolaire APE] Message du photographe — ${params.school.schoolName}`,
+            message: `Bonjour,\n\nVotre photographe vous a écrit concernant ${params.school.schoolName} :\n\n"${finalBody}"${attachmentNote}`,
           });
         }
       } else {
-        void sendEmailViaEmailJS(ejsConfig, {
+        void sendEmailViaEmailJS(emailCfg, {
           toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
           subject: `[Message ${params.senderRole === 'ape' ? 'APE' : 'École'}] ${params.school.schoolName}`,
           message: `Nouveau message de ${params.senderName} (${params.school.schoolName} - ${params.school.city}) :\n\n"${finalBody}"${attachmentNote}`,
@@ -838,12 +847,12 @@ export async function sendImmutableMessage(params: {
 
     return messageId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, `schools/${params.school.id}/messages/${messageId}`);
   }
 }
 
 // ============================================================================
-// 5. VALIDATION + NOTIFICATION EMAIL AUTOMATIQUE
+// 6. VALIDATION ÉCOLE → DATES EN ATTENTE (BLEU) + NOTIFICATION GMAIL
 // ============================================================================
 export async function validateConfigurationAndDispatchInvisibly(params: {
   school: AuthorizedSchool;
@@ -877,18 +886,20 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
     shootConditions: params.shootConditions,
     products: params.products,
     status: 'validated',
+    confirmationStatus: 'pending',
     lastReference: reference,
+  });
+
+  // Passe les dates en BLEU (En attente de confirmation) sur le calendrier
+  await setDoc(doc(db, 'calendarHolds', params.school.id), {
+    schoolId: params.school.id,
+    dates: params.selectedDates.slice(0, 30),
+    status: 'pending',
+    updatedAt: serverTimestamp(),
   });
 
   const backdropTitle = params.customBackdropLabel || params.selectedBackdrop?.name || 'Non défini';
 
-  const summaryMessageLines = [
-    `Configuration validée (Réf. ${reference})`,
-    `Dates demandées : ${params.selectedDates.join(', ') || 'Non précisées'}`,
-    `Fond studio : ${backdropTitle}`,
-    `Conditionnement : ${params.selectedPackaging?.name ?? 'Non défini'}`,
-    `Produits activés : ${activeProducts.length} article${activeProducts.length > 1 ? 's' : ''}`,
-  ];
   await sendImmutableMessage({
     school: params.school,
     senderRole: params.senderRole,
@@ -898,16 +909,24 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
         : params.senderRole === 'ape'
         ? `APE · ${params.school.schoolName}`
         : params.school.contactName || params.school.schoolName,
-    body: summaryMessageLines.join('\n'),
+    body: [
+      `Demande de confirmation envoyée (Réf. ${reference}) — En attente de confirmation du photographe`,
+      `Dates demandées : ${params.selectedDates.join(', ') || 'Non précisées'}`,
+      `Fond studio : ${backdropTitle}`,
+      `Conditionnement : ${params.selectedPackaging?.name ?? 'Non défini'}`,
+      `Produits activés : ${activeProducts.length} article${activeProducts.length > 1 ? 's' : ''}`,
+    ].join('\n'),
     messageType: 'validation_summary',
   });
 
   const emailCfg = await getEmailRuntimeConfig();
   const emailBody = [
-    `Établissement : ${params.school.schoolName} (${params.school.city})`,
+    `DEMANDE DE CONFIRMATION DE PRISE DE VUE`,
+    `L'établissement ${params.school.schoolName} attend votre confirmation pour bloquer définitivement cette date.`,
+    '',
     `Référence : ${reference}`,
     `Contact : ${params.school.contactName} · ${params.school.authorizedEmail} · ${params.school.phone}`,
-    `Dates demandées : ${params.selectedDates.join(', ') || 'Aucune'}`,
+    `Dates demandées (actuellement en BLEU sur le calendrier) : ${params.selectedDates.join(', ') || 'Aucune'}`,
     `Fond choisi : ${backdropTitle}`,
     `Conditionnement : ${params.selectedPackaging?.name ?? 'Non défini'} (${formatEuro(params.selectedPackaging?.unitCost ?? 0)} / cde)`,
     `Fratries : ${params.shootConditions.siblings} | Accès : ${params.shootConditions.accessHours || '-'}`,
@@ -918,21 +937,16 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
       (item) =>
         `- ${item.name} : Tarif ${formatEuro(item.schoolPrice)} (Net ${formatEuro(item.netPrice)} · Bénéfice +${formatEuro(item.schoolProfit)})`
     ),
+    '',
+    `Rendez-vous dans votre Espace Photographe -> Écoles & APE pour cliquer sur "Confirmer la prise de vue".`,
   ].join('\n');
 
-  const emailDispatched = await sendEmailViaEmailJS(
-    {
-      serviceId: emailCfg.emailjsServiceId,
-      templateId: emailCfg.emailjsTemplateId,
-      publicKey: emailCfg.emailjsPublicKey,
-    },
-    {
-      toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
-      subject: `[Validation Photo Scolaire] ${params.school.schoolName} (${reference})`,
-      message: emailBody,
-      replyTo: params.school.authorizedEmail,
-    }
-  );
+  const emailDispatched = await sendEmailViaEmailJS(emailCfg, {
+    toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
+    subject: `[À CONFIRMER] ${params.school.schoolName} — ${params.selectedDates.join(', ')} (${reference})`,
+    message: emailBody,
+    replyTo: params.school.authorizedEmail,
+  });
 
   const dispatchId = generateDocId('pdf');
   try {
@@ -959,27 +973,19 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
   return { reference };
 }
 
-export function subscribeToPdfDispatches(
-  onData: (dispatches: InvisiblePdfDispatch[]) => void
-): Unsubscribe {
+export function subscribeToPdfDispatches(onData: (dispatches: InvisiblePdfDispatch[]) => void): Unsubscribe {
   const q = query(collection(db, 'pdfDispatches'), orderBy('createdAt', 'desc'));
   return onSnapshot(
     q,
     (snap) => {
-      const items: InvisiblePdfDispatch[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<InvisiblePdfDispatch, 'id'>),
-      }));
-      onData(items);
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InvisiblePdfDispatch, 'id'>) })));
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'pdfDispatches');
-    }
+    (error) => handleFirestoreError(error, OperationType.LIST, 'pdfDispatches')
   );
 }
 
 // ============================================================================
-// 6. SAUVEGARDE & RESTAURATION COMPLÈTE SUR ORDINATEUR (.JSON)
+// 7. SAUVEGARDE & RESTAURATION COMPLÈTE (.JSON)
 // ============================================================================
 export interface FullBackupPayload {
   version: string;
@@ -1051,68 +1057,38 @@ export async function restoreFullBackupData(backup: FullBackupPayload): Promise<
   if (!backup || backup.version !== 'scolaire-backup-v1') {
     throw new Error('Fichier de sauvegarde non reconnu.');
   }
-
-  if (backup.studioSettings) {
-    await saveStudioSettings(backup.studioSettings);
-  }
-  if (backup.privateSettings) {
-    await savePrivateSettings(backup.privateSettings);
-  }
-
+  if (backup.studioSettings) await saveStudioSettings(backup.studioSettings);
+  if (backup.privateSettings) await savePrivateSettings(backup.privateSettings);
   if (backup.productImages) {
     for (const [prodId, imageUrl] of Object.entries(backup.productImages)) {
       await saveProductImage(prodId, imageUrl);
     }
   }
-
   for (const s of backup.schools || []) {
     const id = String(s.id || '');
     if (!id) continue;
     const { id: _ignored, ...rest } = s;
-    await setDoc(doc(db, 'schools', id), {
-      ...rest,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'schools', id), { ...rest, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     const accessCode = String(s.accessCode || '').trim().toUpperCase();
     if (accessCode) {
-      await setDoc(doc(db, 'accessCodes', accessCode), {
-        schoolId: id,
-        role: 'school',
-        active: s.active !== false,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(doc(db, 'accessCodes', accessCode), { schoolId: id, role: 'school', active: s.active !== false, updatedAt: serverTimestamp() });
     }
     const apeCode = String(s.apeCode || '').trim().toUpperCase();
     if (s.apeEnabled && apeCode && apeCode !== accessCode) {
-      await setDoc(doc(db, 'accessCodes', apeCode), {
-        schoolId: id,
-        role: 'ape',
-        active: s.active !== false,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(doc(db, 'accessCodes', apeCode), { schoolId: id, role: 'ape', active: s.active !== false, updatedAt: serverTimestamp() });
     }
   }
-
   for (const p of backup.projects || []) {
     const id = String(p.id || p.schoolId || '');
     if (!id) continue;
     const { id: _ignored, ...rest } = p;
-    await setDoc(doc(db, 'projects', id), {
-      ...rest,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'projects', id), { ...rest, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   }
-
   for (const [schoolId, msgs] of Object.entries(backup.messagesBySchool || {})) {
     for (const m of msgs || []) {
       const msgId = String(m.id || generateDocId('msg'));
       const { id: _ignored, ...rest } = m;
-      await setDoc(doc(db, 'schools', schoolId, 'messages', msgId), {
-        ...rest,
-        createdAt: serverTimestamp(),
-      });
+      await setDoc(doc(db, 'schools', schoolId, 'messages', msgId), { ...rest, createdAt: serverTimestamp() });
     }
   }
 }
