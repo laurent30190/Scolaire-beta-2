@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   Eye,
   FileDown,
   Loader2,
@@ -46,6 +47,7 @@ interface Step4SummaryProps {
   onValidated: (reference: string) => void;
   activeSeason?: SeasonConfig;
   marginBreakdown?: MarginBreakdownConfig;
+  confirmationStatus?: 'none' | 'pending' | 'confirmed';
   canViewPrices?: boolean;
   canValidate?: boolean;
   canViewMessages?: boolean;
@@ -69,6 +71,7 @@ export default function Step4Summary({
   onOpenMessaging,
   onValidated,
   activeSeason,
+  confirmationStatus = 'none',
   canViewPrices = true,
   canValidate = true,
   canViewMessages = true,
@@ -79,7 +82,6 @@ export default function Step4Summary({
   const [submittedRef, setSubmittedRef] = useState('');
 
   const activeProducts = products.filter((p) => p.included);
-
   const discountPct = activeSeason ? getSeasonDiscountPercent(activeSeason) : 0;
   const seasonLabelWithYear = activeSeason
     ? formatSeasonWithYear(activeSeason, selectedDates)
@@ -125,20 +127,25 @@ export default function Step4Summary({
 
   if (submittedRef) {
     return (
-      <section className="rounded-2xl border border-emerald-200 bg-white p-8 sm:p-10 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-          <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+      <section className="rounded-2xl border border-sky-200 bg-white p-8 sm:p-10 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sky-50 text-sky-700">
+          <Clock className="h-8 w-8" aria-hidden="true" />
         </div>
 
         <h2 className="mt-5 text-2xl font-bold text-[#1E3A8A]">
-          Votre projet photo est bien validé pour confirmation
+          Demande de confirmation envoyée au photographe
         </h2>
 
         <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-600">
-          Merci. La configuration de{' '}
-          <strong className="font-semibold text-slate-900">{activeSchool.schoolName}</strong> a été
-          transmise au photographe sous la référence{' '}
-          <span className="font-mono font-semibold text-[#1E3A8A]">{submittedRef}</span>.
+          Merci. Votre photographe a été prévenu par e-mail pour{' '}
+          <strong className="font-semibold text-slate-900">{activeSchool.schoolName}</strong> (Réf.{' '}
+          <span className="font-mono font-semibold text-[#1E3A8A]">{submittedRef}</span>).
+        </p>
+
+        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-sky-800 bg-sky-50 border border-sky-200 rounded-xl px-4 py-3">
+          Vos dates apparaissent maintenant en <strong>bleu (en attente de confirmation)</strong> sur
+          le calendrier. Dès que le photographe confirme la prise de vue à la date choisie, vous
+          recevrez un e-mail de confirmation.
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3 no-print">
@@ -185,7 +192,27 @@ export default function Step4Summary({
         </div>
       </div>
 
-      {/* En-tête Récapitulatif avec "Valider pour confirmation" AU-DESSUS de "Télécharger le récapitulatif en PDF" */}
+      {/* Statut actuel si déjà envoyé ou confirmé */}
+      {!demoMode && confirmationStatus === 'pending' && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-sky-300 bg-sky-50 px-5 py-3.5 text-xs sm:text-sm text-sky-900 no-print">
+          <Clock className="h-4 w-4 shrink-0 text-sky-700 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong>En attente de confirmation :</strong> le photographe a été prévenu et doit
+            encore confirmer la prise de vue à la date choisie (affichée en bleu sur le calendrier).
+          </span>
+        </div>
+      )}
+
+      {!demoMode && confirmationStatus === 'confirmed' && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-xs sm:text-sm text-emerald-900 no-print">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong>Prise de vue confirmée !</strong> Votre photographe a validé définitivement la
+            séance aux dates retenues.
+          </span>
+        </div>
+      )}
+
       <section className="rounded-2xl border border-slate-200 bg-white p-6 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -477,8 +504,8 @@ export default function Step4Summary({
         ) : canValidate ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-xs leading-relaxed text-slate-500 max-w-md">
-              En validant, votre projet est transmis directement au photographe pour confirmation
-              définitive des dates retenues.
+              En cliquant sur « Valider pour confirmation », votre demande est envoyée par e-mail au
+              photographe qui confirmera définitivement la date choisie.
             </p>
 
             <button
