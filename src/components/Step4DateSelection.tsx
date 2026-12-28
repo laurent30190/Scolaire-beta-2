@@ -2,12 +2,18 @@ import { useEffect, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Lock, TrendingUp, X } from 'lucide-react';
 import { DEFAULT_SEASONS, DEFAULT_SUMMER_CLOSURE } from '../config';
 import { getUnavailableDatesForMonth } from '../services/calendarService';
-import type { SeasonConfig, SummerClosureConfig } from '../types';
+import type { SchoolZone, SeasonConfig, SummerClosureConfig } from '../types';
 import {
   capitalizeFirst,
   formatFrenchDateLong,
   toISODateString,
 } from '../utils/formatters';
+import {
+  getVacationZonesForDate,
+  isFrenchPublicHoliday,
+  isSchoolZoneOnHoliday,
+  ZONE_METADATA,
+} from '../utils/schoolHolidays';
 import {
   formatSeasonWithYear,
   getActiveSeason,
@@ -19,6 +25,10 @@ const WEEK_DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
 interface Step4DateSelectionProps {
   manualBookedDates: string[];
+  pendingDates?: string[];
+  confirmedDates?: string[];
+  schoolZone?: SchoolZone;
+  confirmationStatus?: 'none' | 'pending' | 'confirmed';
   selectedDates: string[];
   onToggleDate: (isoDate: string) => void;
   seasons?: SeasonConfig[];
@@ -29,6 +39,10 @@ interface Step4DateSelectionProps {
 
 export default function Step4DateSelection({
   manualBookedDates,
+  pendingDates = [],
+  confirmedDates = [],
+  schoolZone = 'C',
+  confirmationStatus = 'none',
   selectedDates,
   onToggleDate,
   seasons = DEFAULT_SEASONS,
@@ -47,7 +61,8 @@ export default function Step4DateSelection({
   useEffect(() => {
     let active = true;
     setLoadingCalendar(true);
-    getUnavailableDatesForMonth(viewYear, viewMonth, manualBookedDates).then((result) => {
+    const mergedManual = [...manualBookedDates, ...confirmedDates];
+    getUnavailableDatesForMonth(viewYear, viewMonth, mergedManual).then((result) => {
       if (active) {
         setUnavailableDates(result.unavailableDates);
         setLoadingCalendar(false);
@@ -56,7 +71,7 @@ export default function Step4DateSelection({
     return () => {
       active = false;
     };
-  }, [viewYear, viewMonth, manualBookedDates]);
+  }, [viewYear, viewMonth, manualBookedDates, confirmedDates]);
 
   const monthTitle = capitalizeFirst(
     new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(
@@ -106,6 +121,7 @@ export default function Step4DateSelection({
   for (let i = 0; i < startOffset; i++) calendarCells.push(null);
   for (let d = 1; d <= daysInMonth; d++) calendarCells.push(new Date(viewYear, viewMonth, d));
 
+  const pendingSet = new Set(pendingDates);
   const activeSeason = getActiveSeason(selectedDates, seasons, summerClosure);
   const activeDiscount = getSeasonDiscountPercent(activeSeason);
   const activeSeasonLabel = formatSeasonWithYear(activeSeason, selectedDates);
@@ -119,8 +135,7 @@ export default function Step4DateSelection({
             Quand souhaitez-vous faire les photos ?
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Touchez une période ci-dessous pour afficher le calendrier, puis cliquez sur un ou
-            plusieurs jours en vert.
+            Touchez une période ci-dessous puis cliquez sur un ou plusieurs jours disponibles (vert).
           </p>
         </div>
 
@@ -147,7 +162,7 @@ export default function Step4DateSelection({
         </div>
       </div>
 
-      {/* Boutons simples par période avec impact sur la marge école */}
+      {/* Boutons par période */}
       <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         {seasons.map((s) => {
           const pct = getSeasonDiscountPercent(s);
@@ -190,23 +205,46 @@ export default function Step4DateSelection({
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600">
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-emerald-300 bg-emerald-50" />
-          <span>Disponible</span>
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded bg-emerald-600" />
-          <span>Votre choix</span>
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-red-200 bg-red-50" />
-          <span>Déjà réservé</span>
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-slate-200 bg-slate-100" />
-          <span>Week-end / Vacances / Été</span>
-        </span>
+      {/* Légende disponibilités + couleurs officielles des 3 zones */}
+      <div className="mt-4 space-y-2 rounded-xl bg-slate-50/80 border border-slate-100 p-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-emerald-300 bg-emerald-50" />
+            <span>Libre</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded bg-emerald-600" />
+            <span>Votre choix</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-sky-400 bg-sky-100" />
+            <span className="font-medium text-sky-900">En attente de confirmation</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-red-200 bg-red-50" />
+            <span>Confirmé / Indisponible</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-slate-200 bg-slate-100" />
+            <span>Week-end / Vacances / Été</span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-slate-200/70">
+          <span className="font-semibold text-slate-700">
+            Vacances scolaires (votre établissement : {ZONE_METADATA[schoolZone].label}) :
+          </span>
+          {(['A', 'B', 'C'] as SchoolZone[]).map((z) => (
+            <span
+              key={z}
+              title={ZONE_METADATA[z].academies}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${ZONE_METADATA[z].badgeClass}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${ZONE_METADATA[z].barClass}`} />
+              {ZONE_METADATA[z].label}
+            </span>
+          ))}
+        </div>
       </div>
 
       <div
@@ -225,7 +263,7 @@ export default function Step4DateSelection({
         <div className="grid grid-cols-7 gap-1.5">
           {calendarCells.map((dateObj, index) => {
             if (!dateObj) {
-              return <div key={`blank-${index}`} className="h-12 sm:h-14" aria-hidden="true" />;
+              return <div key={`blank-${index}`} className="h-14 sm:h-16" aria-hidden="true" />;
             }
 
             const iso = toISODateString(dateObj);
@@ -234,16 +272,38 @@ export default function Step4DateSelection({
             const isPast = dateObj < today;
             const season = getSeasonForDate(iso, seasons, summerClosure);
             const isClosedPeriod = season === null;
+            const vacZones = getVacationZonesForDate(iso);
+            const isHoliday = isFrenchPublicHoliday(iso);
+            const isZoneHoliday = isSchoolZoneOnHoliday(iso, schoolZone);
+
             const isBooked = !isWeekend && !isPast && !isClosedPeriod && unavailableDates.has(iso);
             const isSelected = selectedDates.includes(iso);
-            const isAvailable = !isWeekend && !isPast && !isClosedPeriod && !isBooked;
+            const isPending = !isBooked && pendingSet.has(iso);
+            const isPendingOwn = isSelected && confirmationStatus === 'pending';
+            const isPendingOther = isPending && !isSelected;
+
+            const isAvailable =
+              !isWeekend && !isPast && !isClosedPeriod && !isZoneHoliday && !isBooked && !isPendingOther;
 
             let buttonClass = 'border-slate-200/70 bg-slate-50 text-slate-400 cursor-not-allowed';
-            let statusText = isClosedPeriod ? 'Fermé' : 'Passé';
+            let statusText = isHoliday
+              ? 'Férié'
+              : isZoneHoliday
+              ? `Vac. ${schoolZone}`
+              : isClosedPeriod
+              ? 'Fermé'
+              : 'Passé';
 
             if (isBooked) {
               buttonClass = 'border-red-200/90 bg-red-50/80 text-red-700/80 cursor-not-allowed';
-              statusText = 'Réservé';
+              statusText = 'Pris';
+            } else if (isPendingOwn) {
+              buttonClass =
+                'border-sky-700 bg-sky-600 text-white cursor-pointer font-semibold ring-2 ring-sky-200';
+              statusText = 'En attente';
+            } else if (isPendingOther) {
+              buttonClass = 'border-sky-300 bg-sky-100 text-sky-900 cursor-not-allowed font-medium';
+              statusText = 'En attente';
             } else if (isSelected) {
               buttonClass =
                 'border-emerald-700 bg-emerald-600 text-white cursor-pointer font-semibold ring-2 ring-emerald-200';
@@ -251,33 +311,39 @@ export default function Step4DateSelection({
             } else if (isAvailable) {
               buttonClass =
                 'border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100 hover:border-emerald-300 cursor-pointer font-medium';
-              statusText = season ? season.label : 'Libre';
+              statusText = 'Libre';
+            }
+
+            const tooltipParts = [`${dateObj.getDate()} ${monthTitle} — ${statusText}`];
+            if (vacZones.length > 0) {
+              tooltipParts.push(`Vacances : Zone ${vacZones.join(', ')}`);
             }
 
             return (
               <button
                 key={iso}
                 type="button"
+                title={tooltipParts.join(' · ')}
                 disabled={readOnlyDates || (!isAvailable && !isSelected)}
                 onClick={() => !readOnlyDates && (isAvailable || isSelected) && onToggleDate(iso)}
-                aria-label={`${dateObj.getDate()} ${monthTitle} — ${statusText}`}
+                aria-label={tooltipParts.join(' — ')}
                 aria-pressed={isSelected}
-                className={`flex h-12 sm:h-14 flex-col items-center justify-center rounded-xl border text-sm tabular-nums transition-colors duration-150 ${buttonClass}`}
+                className={`relative flex h-14 sm:h-16 flex-col items-center justify-center rounded-xl border text-sm tabular-nums transition-colors duration-150 overflow-hidden ${buttonClass}`}
               >
                 <span>{dateObj.getDate()}</span>
-                {isBooked && (
-                  <span className="hidden sm:block text-[10px] font-normal text-red-600/80 leading-tight">
-                    Pris
-                  </span>
-                )}
-                {isAvailable && !isSelected && (
-                  <span className="hidden sm:block text-[10px] font-normal text-emerald-700 leading-tight">
-                    Libre
-                  </span>
-                )}
-                {isSelected && (
-                  <span className="hidden sm:block text-[10px] font-medium text-emerald-50 leading-tight">
-                    Choisi
+                <span className="hidden sm:block text-[9px] leading-tight opacity-85">
+                  {statusText}
+                </span>
+
+                {/* Barres officielles des zones de vacances scolaires (A Orange, B Bleu, C Vert) */}
+                {vacZones.length > 0 && (
+                  <span className="absolute bottom-1 inset-x-1.5 flex gap-0.5 justify-center">
+                    {vacZones.map((z) => (
+                      <span
+                        key={z}
+                        className={`h-1 flex-1 max-w-[14px] rounded-full ${ZONE_METADATA[z].barClass}`}
+                      />
+                    ))}
                   </span>
                 )}
               </button>
@@ -295,7 +361,9 @@ export default function Step4DateSelection({
           <div className="space-y-2.5">
             <div
               className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
-                !demoMode && activeDiscount > 0
+                confirmationStatus === 'pending'
+                  ? 'border-sky-300 bg-sky-50 text-sky-900'
+                  : !demoMode && activeDiscount > 0
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                   : 'border-blue-200 bg-blue-50/50 text-[#1E3A8A]'
               }`}
@@ -308,6 +376,7 @@ export default function Step4DateSelection({
                     (activeDiscount > 0
                       ? ` · Remise de -${activeDiscount} % appliquée`
                       : ' · Tarif de base')}
+                  {confirmationStatus === 'pending' ? ' · En attente de confirmation du photographe' : ''}
                 </p>
                 {!demoMode && (
                   <p className="mt-0.5 opacity-90">
@@ -326,10 +395,14 @@ export default function Step4DateSelection({
                   type="button"
                   disabled={readOnlyDates}
                   onClick={() => !readOnlyDates && onToggleDate(iso)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100/80 transition-colors disabled:opacity-75"
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-75 ${
+                    confirmationStatus === 'pending'
+                      ? 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
+                      : 'border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/80'
+                  }`}
                 >
                   <span>{capitalizeFirst(formatFrenchDateLong(iso))}</span>
-                  {!readOnlyDates && <X className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />}
+                  {!readOnlyDates && <X className="h-3.5 w-3.5" aria-hidden="true" />}
                 </button>
               ))}
             </div>
