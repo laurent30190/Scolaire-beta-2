@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
+  Clock,
   Download,
   Eye,
   FileText,
@@ -18,10 +20,13 @@ import {
 } from 'lucide-react';
 import { DEFAULT_APE_PERMISSIONS, DEFAULT_CUSTOM_BACKDROP_GUIDE } from '../config';
 import {
+  confirmSchoolShootBooking,
   createAuthorizedSchool,
   deleteAuthorizedSchool,
+  releaseSchoolShootBooking,
   saveStudioSettings,
   sendImmutableMessage,
+  subscribeToCalendarHolds,
   subscribeToPdfDispatches,
   subscribeToSchoolMessages,
   updateAuthorizedSchool,
@@ -29,6 +34,7 @@ import {
 import type {
   ApePermissions,
   AuthorizedSchool,
+  CalendarHoldDoc,
   CustomBackdropGuide,
   InvisiblePdfDispatch,
   MessageAttachment,
@@ -36,11 +42,13 @@ import type {
   PhotographerPrivateSettings,
   ProductConfigItem,
   SchoolMessage,
+  SchoolZone,
   StudioBackdrop,
   StudioCatalogSettings,
 } from '../types';
 import { formatEuro } from '../utils/formatters';
 import { compressImageToDataUrl, fileToMessageAttachment } from '../utils/imageHelper';
+import { ZONE_METADATA } from '../utils/schoolHolidays';
 import AdminCatalogTab from './AdminCatalogTab';
 import AdminSettingsTab from './AdminSettingsTab';
 
@@ -62,7 +70,7 @@ const TABS: Array<{ id: ConfigTab; label: string }> = [
   { id: 'packaging', label: 'Conditionnements' },
   { id: 'backdrops', label: 'Fonds photo' },
   { id: 'messages', label: 'Messagerie' },
-  { id: 'settings', label: 'Saisons, E-mails & Sauvegarde' },
+  { id: 'settings', label: 'Saisons, Agenda & Sauvegarde' },
 ];
 
 const APE_PERMISSION_LABELS: Array<{ key: keyof ApePermissions; label: string }> = [
@@ -109,6 +117,8 @@ export default function ConfigurationPanel({
     studioSettings.customBackdropGuide ?? DEFAULT_CUSTOM_BACKDROP_GUIDE
   );
 
+  const [holdsBySchool, setHoldsBySchool] = useState<Record<string, CalendarHoldDoc>>({});
+
   const [newSchool, setNewSchool] = useState({
     schoolName: '',
     city: '',
@@ -118,6 +128,7 @@ export default function ConfigurationPanel({
     classCount: '',
     studentCount: '',
     accessCode: '',
+    schoolZone: (studioSettings.defaultSchoolZone ?? 'C') as SchoolZone,
     apeEnabled: false,
     apeCode: '',
     apeEmail: '',
@@ -159,6 +170,13 @@ export default function ConfigurationPanel({
   }, [studioSettings]);
 
   useEffect(() => {
+    const unsub = subscribeToCalendarHolds((data) => {
+      setHoldsBySchool(data.holdsBySchool);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
     if (!selectedSchoolIdForChat && schools.length > 0) {
       setSelectedSchoolIdForChat(schools[0].id);
     }
@@ -187,7 +205,7 @@ export default function ConfigurationPanel({
   const flashSuccess = (message: string) => {
     setErrorMsg('');
     setFeedback(message);
-    window.setTimeout(() => setFeedback(''), 3500);
+    window.setTimeout(() => setFeedback(''), 4000);
   };
 
   const persistStudio = async (overrides?: Partial<Omit<StudioCatalogSettings, 'updatedAt'>>) => {
@@ -199,6 +217,7 @@ export default function ConfigurationPanel({
         studioSubtitle: studioSettings.studioSubtitle,
         contactPhone: studioSettings.contactPhone,
         defaultNetRatio: studioSettings.defaultNetRatio,
+        defaultSchoolZone: studioSettings.defaultSchoolZone ?? 'C',
         products: overrides?.products ?? draftProducts,
         packagingOptions: overrides?.packagingOptions ?? draftPackaging,
         backdrops: overrides?.backdrops ?? draftBackdrops,
@@ -243,6 +262,7 @@ export default function ConfigurationPanel({
         classCount: '',
         studentCount: '',
         accessCode: '',
+        schoolZone: studioSettings.defaultSchoolZone ?? 'C',
         apeEnabled: false,
         apeCode: '',
         apeEmail: '',
@@ -255,6 +275,47 @@ export default function ConfigurationPanel({
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Impossible d'ajouter l'école.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmBooking = async (school: AuthorizedSchool, dates: string[]) => {
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const res = await confirmSchoolShootBooking({
+        school,
+        dates,
+        brandName: studioSettings.brandName,
+      });
+      flashSuccess(
+        res.calendarCreated
+          ? `Prise de vue confirmée pour ${school.schoolName}, ajoutée à Google Calendar et mail envoyé !`
+          : `Prise de vue confirmée pour ${school.schoolName} !`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la confirmation.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReleaseBooking = async (school: AuthorizedSchool, dates: string[]) => {
+    if (!window.confirm(`Libérer les dates (${dates.join(', ')}) pour ${school.schoolName} ?`)) {
+      return;
+    }
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      await releaseSchoolShootBooking({
+        school,
+        dates,
+        brandName: studioSettings.brandName,
+      });
+      flashSuccess(`Dates libérées pour ${school.schoolName}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la libération.');
     } finally {
       setSaving(false);
     }
@@ -273,9 +334,9 @@ export default function ConfigurationPanel({
         : '';
       await updateAuthorizedSchool({ ...editingApeSchool, apeCode: cleanApeCode }, prevSchool);
       setEditingApeSchool(null);
-      flashSuccess('Réglages APE enregistrés.');
+      flashSuccess('Réglages école & APE enregistrés.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la mise à jour APE.');
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la mise à jour.');
     } finally {
       setSaving(false);
     }
@@ -437,6 +498,9 @@ export default function ConfigurationPanel({
   };
 
   const selectedChatSchool = schools.find((s) => s.id === selectedSchoolIdForChat);
+  const pendingCount = Object.values(holdsBySchool).filter(
+    (h) => h.status === 'pending' && h.dates.length > 0
+  ).length;
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-16 space-y-6">
@@ -468,6 +532,7 @@ export default function ConfigurationPanel({
             }`}
           >
             {tab.label}
+            {tab.id === 'schools' && pendingCount > 0 ? ` (${pendingCount} en attente)` : ''}
           </button>
         ))}
       </div>
@@ -551,13 +616,27 @@ export default function ConfigurationPanel({
                   onChange={(e) => setNewSchool({ ...newSchool, studentCount: e.target.value })}
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
-                <input
-                  type="text"
-                  placeholder="Code école unique (auto si vide)"
-                  value={newSchool.accessCode}
-                  onChange={(e) => setNewSchool({ ...newSchool, accessCode: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase placeholder:font-sans placeholder:normal-case"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Code (auto si vide)"
+                    value={newSchool.accessCode}
+                    onChange={(e) => setNewSchool({ ...newSchool, accessCode: e.target.value })}
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase placeholder:font-sans placeholder:normal-case"
+                  />
+                  <select
+                    value={newSchool.schoolZone}
+                    onChange={(e) =>
+                      setNewSchool({ ...newSchool, schoolZone: e.target.value as SchoolZone })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#1E3A8A]"
+                    title="Zone de vacances scolaires"
+                  >
+                    <option value="A">Zone A</option>
+                    <option value="B">Zone B</option>
+                    <option value="C">Zone C</option>
+                  </select>
+                </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
@@ -644,104 +723,168 @@ export default function ConfigurationPanel({
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {schools.map((school) => (
-                  <div
-                    key={school.id}
-                    className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-6 py-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-sm font-bold text-slate-900">{school.schoolName}</span>
-                        {school.city && <span className="text-xs text-slate-500">· {school.city}</span>}
-                        <span
-                          className={`text-xs font-semibold ${
-                            school.active ? 'text-emerald-700' : 'text-red-700'
+                {schools.map((school) => {
+                  const hold = holdsBySchool[school.id];
+                  const z = school.schoolZone ?? studioSettings.defaultSchoolZone ?? 'C';
+                  return (
+                    <div key={school.id} className="px-6 py-4 space-y-3">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              {school.schoolName}
+                            </span>
+                            {school.city && (
+                              <span className="text-xs text-slate-500">· {school.city}</span>
+                            )}
+                            <span
+                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ZONE_METADATA[z].badgeClass}`}
+                            >
+                              {ZONE_METADATA[z].label}
+                            </span>
+                            <span
+                              className={`text-xs font-semibold ${
+                                school.active ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            >
+                              · {school.active ? 'Actif' : 'Suspendu'}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                            {school.authorizedEmail} · Code école :{' '}
+                            <strong className="font-mono text-[#1E3A8A]">{school.accessCode}</strong>
+                            {school.apeEnabled && school.apeCode && (
+                              <>
+                                {' '}
+                                · Code APE :{' '}
+                                <strong className="font-mono text-emerald-700">
+                                  {school.apeCode}
+                                </strong>
+                              </>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingApeSchool({
+                                ...school,
+                                schoolZone: school.schoolZone ?? studioSettings.defaultSchoolZone ?? 'C',
+                                apeEnabled: Boolean(school.apeEnabled),
+                                apeCode: school.apeCode || '',
+                                apeEmail: school.apeEmail || '',
+                                apePermissions: {
+                                  ...DEFAULT_APE_PERMISSIONS,
+                                  ...(school.apePermissions || {}),
+                                },
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Users className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                            APE &amp; Zone
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onPreviewSchool(school)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            Ouvrir
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSchoolActive(school)}
+                            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            {school.active ? 'Suspendre' : 'Réactiver'}
+                          </button>
+
+                          {confirmDeleteSchoolId === school.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSchool(school)}
+                                className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Confirmer
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSchoolId(null)}
+                                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600"
+                              >
+                                Annuler
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSchoolId(school.id)}
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-700"
+                              aria-label={`Supprimer ${school.schoolName}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Bandeau de confirmation de date (Bleu = En attente -> Confirmer / Libérer) */}
+                      {hold && hold.dates.length > 0 && (
+                        <div
+                          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+                            hold.status === 'pending'
+                              ? 'border-sky-300 bg-sky-50 text-sky-900'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
                           }`}
                         >
-                          · {school.active ? 'Actif' : 'Suspendu'}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                        {school.authorizedEmail} · Code école :{' '}
-                        <strong className="font-mono text-[#1E3A8A]">{school.accessCode}</strong>
-                        {school.apeEnabled && school.apeCode && (
-                          <>
-                            {' '}
-                            · Code APE :{' '}
-                            <strong className="font-mono text-emerald-700">{school.apeCode}</strong>
-                          </>
-                        )}
-                      </p>
-                    </div>
+                          <div className="flex items-center gap-2">
+                            {hold.status === 'pending' ? (
+                              <Clock className="h-4 w-4 text-sky-700 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2
+                                className="h-4 w-4 text-emerald-700 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>
+                              {hold.status === 'pending'
+                                ? 'En attente de votre confirmation : '
+                                : 'Séance confirmée : '}
+                              <strong className="font-mono">{hold.dates.join(', ')}</strong>
+                            </span>
+                          </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingApeSchool({
-                            ...school,
-                            apeEnabled: Boolean(school.apeEnabled),
-                            apeCode: school.apeCode || '',
-                            apeEmail: school.apeEmail || '',
-                            apePermissions: {
-                              ...DEFAULT_APE_PERMISSIONS,
-                              ...(school.apePermissions || {}),
-                            },
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Users className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
-                        APE &amp; droits
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onPreviewSchool(school)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50"
-                      >
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        Ouvrir
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSchoolActive(school)}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        {school.active ? 'Suspendre' : 'Réactiver'}
-                      </button>
-
-                      {confirmDeleteSchoolId === school.id ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSchool(school)}
-                            className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white"
-                          >
-                            Confirmer
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteSchoolId(null)}
-                            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600"
-                          >
-                            Annuler
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {hold.status === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleConfirmBooking(school, hold.dates)}
+                                className="rounded-lg bg-[#1E3A8A] px-3 py-1.5 font-semibold text-white hover:bg-blue-950 cursor-pointer"
+                              >
+                                Confirmer la prise de vue
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleReleaseBooking(school, hold.dates)}
+                              className="rounded-lg border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                            >
+                              Libérer la date
+                            </button>
+                          </div>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteSchoolId(school.id)}
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-700"
-                          aria-label={`Supprimer ${school.schoolName}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -757,8 +900,28 @@ export default function ConfigurationPanel({
                 className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
               >
                 <h3 className="text-base font-bold text-[#1E3A8A]">
-                  Compte APE — {editingApeSchool.schoolName}
+                  Zone &amp; Compte APE — {editingApeSchool.schoolName}
                 </h3>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Zone de vacances scolaires de l’école
+                  </label>
+                  <select
+                    value={editingApeSchool.schoolZone ?? 'C'}
+                    onChange={(e) =>
+                      setEditingApeSchool({
+                        ...editingApeSchool,
+                        schoolZone: e.target.value as SchoolZone,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="A">Zone A (Orange)</option>
+                    <option value="B">Zone B (Bleu)</option>
+                    <option value="C">Zone C (Vert)</option>
+                  </select>
+                </div>
 
                 <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
                   <input
@@ -835,7 +998,7 @@ export default function ConfigurationPanel({
                     disabled={saving}
                     className="rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white"
                   >
-                    Enregistrer APE
+                    Enregistrer
                   </button>
                 </div>
               </form>
