@@ -16,7 +16,7 @@ interface SchoolAccessGateProps {
   onGoogleSignIn?: () => Promise<void>;
   onSignOut?: () => Promise<void>;
   onVerifySchoolCode?: (code: string) => void;
-  onLoginSuccess?: (school: AuthorizedSchool, role: 'school' | 'ape') => void;
+  onLoginSuccess?: (school: AuthorizedSchool, role: 'school' | 'ape' | 'partner') => void;
   onStartDemo?: () => void;
   onAdminSelectPreviewSchool: (school: AuthorizedSchool) => void;
   onOpenAdminConfig: () => void;
@@ -68,14 +68,14 @@ export default function SchoolAccessGate({
     <div className="min-h-[calc(100vh-73px)] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <p className="text-xs font-medium text-slate-500">
-          Espace privé Direction d’école (Directeur / Directrice) &amp; APE · {studioSubtitle}
+          Espace privé Direction d’école, APE &amp; Partenaires · {studioSubtitle}
         </p>
         <h1 className="mt-1.5 text-2xl font-bold text-[#1E3A8A]">
           Configurateur de Projet Photo Scolaire
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          Saisissez simplement le code d’accès unique remis par <strong>{brandName}</strong> (code
-          école ou code APE). Aucun compte Google n’est nécessaire.
+          Saisissez simplement le code d’accès unique remis par <strong>{brandName}</strong>. Aucun
+          compte Google n’est nécessaire.
         </p>
 
         {isAdmin ? (
@@ -86,8 +86,8 @@ export default function SchoolAccessGate({
                 <div className="flex-1">
                   <p className="text-sm font-semibold text-[#1E3A8A]">Espace photographe actif</p>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Ouvrez la Configuration pour gérer vos écoles, vos comptes APE, vos saisons et
-                    vos tarifs.
+                    Ouvrez la Configuration pour gérer vos écoles, vos comptes APE et vos
+                    Partenaires Pro.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
@@ -116,7 +116,7 @@ export default function SchoolAccessGate({
             {allSchoolsForAdmin.length > 0 && (
               <div className="pt-2 border-t border-slate-100">
                 <p className="text-xs font-semibold text-slate-700 mb-2.5">
-                  Aperçu rapide d’un établissement :
+                  Aperçu rapide d’un compte :
                 </p>
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
                   {allSchoolsForAdmin.map((school) => (
@@ -127,9 +127,16 @@ export default function SchoolAccessGate({
                       className="flex w-full items-center justify-between gap-3 bg-white px-4 py-3 text-left hover:bg-slate-50 transition-colors"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900">
-                          {school.schoolName}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {school.schoolName}
+                          </p>
+                          {school.accountType === 'partner' && (
+                            <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 text-[10px] font-semibold text-[#1E3A8A]">
+                              Partenaire Pro
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate text-xs text-slate-500">
                           {[
                             school.city,
@@ -154,7 +161,7 @@ export default function SchoolAccessGate({
                 htmlFor="school-access-code"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Code d’accès unique (École ou APE)
+                Code d’accès unique (École, APE ou Partenaire Pro)
               </label>
               <div className="relative">
                 <KeyRound
@@ -189,7 +196,7 @@ export default function SchoolAccessGate({
               disabled={loading}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-3 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-400"
             >
-              {loading ? 'Vérification…' : 'Accéder au configurateur'}
+              {loading ? 'Vérification…' : 'Accéder à mon espace'}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
 
