@@ -570,12 +570,11 @@ export default function ConfigurationPanel({
               Autoriser une école ou un Partenaire Pro
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Un <strong>Partenaire Pro</strong> voit uniquement le calendrier (pour pré-réserver une
-              date en sous-traitance) et la messagerie.
+              Un <strong>Partenaire Pro</strong> voit uniquement le calendrier (toutes zones
+              visibles, pour pré-réserver en sous-traitance) et la messagerie.
             </p>
 
             <form onSubmit={handleAddSchool} className="mt-4 space-y-4">
-              {/* Sélecteur du type de compte */}
               <div className="inline-flex rounded-xl bg-slate-100 p-1">
                 <button
                   type="button"
@@ -673,18 +672,20 @@ export default function ConfigurationPanel({
                     onChange={(e) => setNewSchool({ ...newSchool, accessCode: e.target.value })}
                     className="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase placeholder:font-sans placeholder:normal-case"
                   />
-                  <select
-                    value={newSchool.schoolZone}
-                    onChange={(e) =>
-                      setNewSchool({ ...newSchool, schoolZone: e.target.value as SchoolZone })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#1E3A8A]"
-                    title="Zone de vacances scolaires"
-                  >
-                    <option value="A">Zone A</option>
-                    <option value="B">Zone B</option>
-                    <option value="C">Zone C</option>
-                  </select>
+                  {!isNewPartner && (
+                    <select
+                      value={newSchool.schoolZone}
+                      onChange={(e) =>
+                        setNewSchool({ ...newSchool, schoolZone: e.target.value as SchoolZone })
+                      }
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#1E3A8A]"
+                      title="Zone de vacances scolaires"
+                    >
+                      <option value="A">Zone A</option>
+                      <option value="B">Zone B</option>
+                      <option value="C">Zone C</option>
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -786,19 +787,20 @@ export default function ConfigurationPanel({
                             <span className="text-sm font-bold text-slate-900">
                               {school.schoolName}
                             </span>
-                            {isPartner && (
+                            {isPartner ? (
                               <span className="inline-flex items-center rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
-                                Partenaire Pro
+                                Partenaire Pro (Toutes zones)
+                              </span>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ZONE_METADATA[z].badgeClass}`}
+                              >
+                                {ZONE_METADATA[z].label}
                               </span>
                             )}
                             {school.city && (
                               <span className="text-xs text-slate-500">· {school.city}</span>
                             )}
-                            <span
-                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ZONE_METADATA[z].badgeClass}`}
-                            >
-                              {ZONE_METADATA[z].label}
-                            </span>
                             <span
                               className={`text-xs font-semibold ${
                                 school.active ? 'text-emerald-700' : 'text-red-700'
@@ -823,26 +825,29 @@ export default function ConfigurationPanel({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingApeSchool({
-                                ...school,
-                                schoolZone: school.schoolZone ?? studioSettings.defaultSchoolZone ?? 'C',
-                                apeEnabled: Boolean(school.apeEnabled),
-                                apeCode: school.apeCode || '',
-                                apeEmail: school.apeEmail || '',
-                                apePermissions: {
-                                  ...DEFAULT_APE_PERMISSIONS,
-                                  ...(school.apePermissions || {}),
-                                },
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            <Users className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
-                            {isPartner ? 'Zone' : 'APE & Zone'}
-                          </button>
+                          {!isPartner && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingApeSchool({
+                                  ...school,
+                                  schoolZone:
+                                    school.schoolZone ?? studioSettings.defaultSchoolZone ?? 'C',
+                                  apeEnabled: Boolean(school.apeEnabled),
+                                  apeCode: school.apeCode || '',
+                                  apeEmail: school.apeEmail || '',
+                                  apePermissions: {
+                                    ...DEFAULT_APE_PERMISSIONS,
+                                    ...(school.apePermissions || {}),
+                                  },
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <Users className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                              APE &amp; Zone
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -956,9 +961,7 @@ export default function ConfigurationPanel({
                 className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
               >
                 <h3 className="text-base font-bold text-[#1E3A8A]">
-                  {editingApeSchool.accountType === 'partner'
-                    ? `Zone — ${editingApeSchool.schoolName}`
-                    : `Zone & Compte APE — ${editingApeSchool.schoolName}`}
+                  Zone &amp; Compte APE — {editingApeSchool.schoolName}
                 </h3>
 
                 <div>
@@ -981,69 +984,65 @@ export default function ConfigurationPanel({
                   </select>
                 </div>
 
-                {editingApeSchool.accountType !== 'partner' && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(editingApeSchool.apeEnabled)}
-                        onChange={(e) =>
-                          setEditingApeSchool({ ...editingApeSchool, apeEnabled: e.target.checked })
-                        }
-                        className="h-4 w-4 accent-[#1E3A8A]"
-                      />
-                      Activer l’accès APE
-                    </label>
+                <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingApeSchool.apeEnabled)}
+                    onChange={(e) =>
+                      setEditingApeSchool({ ...editingApeSchool, apeEnabled: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-[#1E3A8A]"
+                  />
+                  Activer l’accès APE
+                </label>
 
-                    {editingApeSchool.apeEnabled && (
-                      <>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {editingApeSchool.apeEnabled && (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        placeholder="Code APE (auto si vide)"
+                        value={editingApeSchool.apeCode || ''}
+                        onChange={(e) =>
+                          setEditingApeSchool({ ...editingApeSchool, apeCode: e.target.value })
+                        }
+                        className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase"
+                      />
+                      <input
+                        type="email"
+                        placeholder="Email APE (optionnel)"
+                        value={editingApeSchool.apeEmail || ''}
+                        onChange={(e) =>
+                          setEditingApeSchool({ ...editingApeSchool, apeEmail: e.target.value })
+                        }
+                        className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-slate-700">Droits de l’APE :</p>
+                      {APE_PERMISSION_LABELS.map((perm) => (
+                        <label
+                          key={perm.key}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                        >
                           <input
-                            type="text"
-                            placeholder="Code APE (auto si vide)"
-                            value={editingApeSchool.apeCode || ''}
+                            type="checkbox"
+                            checked={Boolean(editingApeSchool.apePermissions?.[perm.key])}
                             onChange={(e) =>
-                              setEditingApeSchool({ ...editingApeSchool, apeCode: e.target.value })
+                              setEditingApeSchool({
+                                ...editingApeSchool,
+                                apePermissions: {
+                                  ...(editingApeSchool.apePermissions ?? DEFAULT_APE_PERMISSIONS),
+                                  [perm.key]: e.target.checked,
+                                },
+                              })
                             }
-                            className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm uppercase"
+                            className="h-4 w-4 accent-[#1E3A8A]"
                           />
-                          <input
-                            type="email"
-                            placeholder="Email APE (optionnel)"
-                            value={editingApeSchool.apeEmail || ''}
-                            onChange={(e) =>
-                              setEditingApeSchool({ ...editingApeSchool, apeEmail: e.target.value })
-                            }
-                            className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <p className="text-xs font-semibold text-slate-700">Droits de l’APE :</p>
-                          {APE_PERMISSION_LABELS.map((perm) => (
-                            <label
-                              key={perm.key}
-                              className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={Boolean(editingApeSchool.apePermissions?.[perm.key])}
-                                onChange={(e) =>
-                                  setEditingApeSchool({
-                                    ...editingApeSchool,
-                                    apePermissions: {
-                                      ...(editingApeSchool.apePermissions ?? DEFAULT_APE_PERMISSIONS),
-                                      [perm.key]: e.target.checked,
-                                    },
-                                  })
-                                }
-                                className="h-4 w-4 accent-[#1E3A8A]"
-                              />
-                              <span>{perm.label}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </>
-                    )}
+                          <span>{perm.label}</span>
+                        </label>
+                      ))}
+                    </div>
                   </>
                 )}
 
