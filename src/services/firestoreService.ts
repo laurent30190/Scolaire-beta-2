@@ -26,6 +26,7 @@ import {
 } from '../config';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  AccountType,
   ApePermissions,
   AuthorizedSchool,
   CalendarHoldDoc,
@@ -48,7 +49,7 @@ import { createCalendarEventViaAppsScript, sendEmailViaEmailJS } from './emailSe
 const UI_SESSION_KEY = 'scolaire_ui_session_v1';
 
 export interface PersistedUiSession {
-  mode: 'admin' | 'school' | 'ape';
+  mode: 'admin' | 'school' | 'ape' | 'partner';
   schoolId?: string;
 }
 
@@ -65,7 +66,12 @@ export function loadPersistedUiSession(): PersistedUiSession | null {
     const raw = localStorage.getItem(UI_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedUiSession;
-    if (parsed?.mode === 'admin' || parsed?.mode === 'school' || parsed?.mode === 'ape') {
+    if (
+      parsed?.mode === 'admin' ||
+      parsed?.mode === 'school' ||
+      parsed?.mode === 'ape' ||
+      parsed?.mode === 'partner'
+    ) {
       return parsed;
     }
     return null;
@@ -147,7 +153,7 @@ export async function verifyExistingAdminSession(): Promise<boolean> {
 
 export async function loginWithUniqueAccessCode(code: string): Promise<{
   school: AuthorizedSchool;
-  role: 'school' | 'ape';
+  role: 'school' | 'ape' | 'partner';
 }> {
   const user = await ensureAnonymousSession();
   const codeKey = code.trim().toUpperCase();
@@ -158,8 +164,12 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
     throw new Error('Code inconnu. Vérifiez le code remis par votre photographe.');
   }
 
-  const codeData = codeSnap.data() as { schoolId: string; role: 'school' | 'ape'; active: boolean };
-  if (!codeData.active) throw new Error('Cet accès établissement est actuellement suspendu.');
+  const codeData = codeSnap.data() as {
+    schoolId: string;
+    role: 'school' | 'ape' | 'partner';
+    active: boolean;
+  };
+  if (!codeData.active) throw new Error('Cet accès est actuellement suspendu.');
 
   await setDoc(doc(db, 'schoolSessions', user.uid), {
     codeKey,
@@ -169,16 +179,24 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
   });
 
   const schoolSnap = await getDoc(doc(db, 'schools', codeData.schoolId));
-  if (!schoolSnap.exists()) throw new Error('Établissement introuvable.');
+  if (!schoolSnap.exists()) throw new Error('Compte introuvable.');
 
   const school = { id: schoolSnap.id, ...(schoolSnap.data() as Omit<AuthorizedSchool, 'id'>) };
-  if (!school.active) throw new Error('Cet accès établissement est suspendu.');
-  if (codeData.role === 'ape' && !school.apeEnabled) {
+  if (!school.active) throw new Error('Cet accès est actuellement suspendu.');
+
+  const resolvedRole: 'school' | 'ape' | 'partner' =
+    school.accountType === 'partner' || codeData.role === 'partner'
+      ? 'partner'
+      : codeData.role === 'ape'
+      ? 'ape'
+      : 'school';
+
+  if (resolvedRole === 'ape' && !school.apeEnabled) {
     throw new Error('Le compte APE n’est pas activé pour cette école.');
   }
 
-  savePersistedUiSession({ mode: codeData.role, schoolId: school.id });
-  return { school, role: codeData.role };
+  savePersistedUiSession({ mode: resolvedRole, schoolId: school.id });
+  return { school, role: resolvedRole };
 }
 
 export async function fetchAuthorizedSchoolById(schoolId: string): Promise<AuthorizedSchool | null> {
@@ -479,6 +497,7 @@ export async function confirmSchoolShootBooking(params: {
   brandName: string;
 }): Promise<{ calendarCreated: boolean; emailSent: boolean }> {
   const { school, dates, brandName } = params;
+  const isPartner = school.accountType === 'partner';
 
   await setDoc(doc(db, 'calendarHolds', school.id), {
     schoolId: school.id,
@@ -498,10 +517,12 @@ export async function confirmSchoolShootBooking(params: {
   const calendarCreated = await createCalendarEventViaAppsScript(
     { googleAppsScriptUrl: cfg.googleAppsScriptUrl, googleAppsScriptKey: cfg.googleAppsScriptKey },
     {
-      title: `Photo scolaire — ${school.schoolName}`,
+      title: isPartner
+        ? `Sous-traitance (${school.schoolName})`
+        : `Photo scolaire — ${school.schoolName}`,
       dates,
       description: [
-        `Établissement : ${school.schoolName} (${school.city})`,
+        `${isPartner ? 'Partenaire' : 'Établissement'} : ${school.schoolName} (${school.city})`,
         `Contact : ${school.contactName} · ${school.authorizedEmail} · ${school.phone}`,
       ].join('\n'),
     }
@@ -511,7 +532,7 @@ export async function confirmSchoolShootBooking(params: {
     school,
     senderRole: 'photographer',
     senderName: brandName,
-    body: `Bonne nouvelle ! La prise de vue pour ${school.schoolName} est officiellement confirmée pour le(s) : ${dates.join(', ')}.`,
+    body: `Bonne nouvelle ! La prise de vue (${school.schoolName}) est officiellement confirmée pour le(s) : ${dates.join(', ')}.`,
     messageType: 'chat',
   });
 
@@ -547,7 +568,7 @@ export async function releaseSchoolShootBooking(params: {
 }
 
 // ============================================================================
-// 3. AUTHORIZED SCHOOLS MANAGEMENT (+ APE + ZONE)
+// 3. AUTHORIZED SCHOOLS & PARTNERS MANAGEMENT
 // ============================================================================
 export function subscribeToAllSchools(onData: (schools: AuthorizedSchool[]) => void): Unsubscribe {
   const q = query(collection(db, 'schools'), orderBy('schoolName', 'asc'));
@@ -576,6 +597,7 @@ export async function findAuthorizedSchoolsForEmail(email: string): Promise<Auth
 }
 
 export async function createAuthorizedSchool(input: {
+  accountType?: AccountType;
   schoolName: string;
   city: string;
   contactName: string;
@@ -591,15 +613,17 @@ export async function createAuthorizedSchool(input: {
   apeEmail?: string;
   apePermissions?: ApePermissions;
 }): Promise<string> {
+  const accountType: AccountType = input.accountType === 'partner' ? 'partner' : 'school';
   const schoolId = slugifyId(input.schoolName);
   const normalizedEmail = input.authorizedEmail.trim().toLowerCase().slice(0, 160);
   const accessCode = input.accessCode.trim().toUpperCase().slice(0, 40);
-  const apeEnabled = Boolean(input.apeEnabled);
+  const apeEnabled = accountType === 'school' && Boolean(input.apeEnabled);
   const apeCode = apeEnabled && input.apeCode ? input.apeCode.trim().toUpperCase().slice(0, 40) : '';
 
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'schools', schoolId), {
+      accountType,
       schoolName: input.schoolName.trim().slice(0, 150),
       city: input.city.trim().slice(0, 100),
       contactName: input.contactName.trim().slice(0, 120),
@@ -621,7 +645,7 @@ export async function createAuthorizedSchool(input: {
     if (accessCode) {
       batch.set(doc(db, 'accessCodes', accessCode), {
         schoolId,
-        role: 'school',
+        role: accountType === 'partner' ? 'partner' : 'school',
         active: Boolean(input.active),
         updatedAt: serverTimestamp(),
       });
@@ -645,15 +669,17 @@ export async function updateAuthorizedSchool(
   school: AuthorizedSchool,
   previousSchoolOrEmail: AuthorizedSchool | string
 ): Promise<void> {
+  const accountType: AccountType = school.accountType === 'partner' ? 'partner' : 'school';
   const normalizedEmail = school.authorizedEmail.trim().toLowerCase().slice(0, 160);
   const accessCode = school.accessCode.trim().toUpperCase().slice(0, 40);
-  const apeEnabled = Boolean(school.apeEnabled);
+  const apeEnabled = accountType === 'school' && Boolean(school.apeEnabled);
   const apeCode = apeEnabled && school.apeCode ? school.apeCode.trim().toUpperCase().slice(0, 40) : '';
   const prevSchool = typeof previousSchoolOrEmail === 'string' ? null : previousSchoolOrEmail;
 
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'schools', school.id), {
+      accountType,
       schoolName: school.schoolName.trim().slice(0, 150),
       city: school.city.trim().slice(0, 100),
       contactName: school.contactName.trim().slice(0, 120),
@@ -680,7 +706,7 @@ export async function updateAuthorizedSchool(
     if (accessCode) {
       batch.set(doc(db, 'accessCodes', accessCode), {
         schoolId: school.id,
-        role: 'school',
+        role: accountType === 'partner' ? 'partner' : 'school',
         active: Boolean(school.active),
         updatedAt: serverTimestamp(),
       });
@@ -713,7 +739,7 @@ export async function deleteAuthorizedSchool(school: AuthorizedSchool): Promise<
 }
 
 // ============================================================================
-// 4. SCHOOL PROJECT STATE
+// 4. SCHOOL / PARTNER PROJECT STATE
 // ============================================================================
 export async function loadSchoolProject(schoolId: string): Promise<SchoolProjectDoc | null> {
   try {
@@ -789,7 +815,7 @@ export function subscribeToSchoolMessages(
 
 export async function sendImmutableMessage(params: {
   school: AuthorizedSchool;
-  senderRole: 'school' | 'photographer' | 'ape';
+  senderRole: 'school' | 'photographer' | 'ape' | 'partner';
   senderName: string;
   body: string;
   attachment?: MessageAttachment | null;
@@ -825,7 +851,7 @@ export async function sendImmutableMessage(params: {
           void sendEmailViaEmailJS(emailCfg, {
             toEmail: params.school.authorizedEmail,
             subject: `[Photo Scolaire] Message de votre photographe — ${params.school.schoolName}`,
-            message: `Bonjour ${params.school.contactName || ''},\n\nVotre photographe vous a écrit :\n\n"${finalBody}"${attachmentNote}\n\nCode d'accès école : ${params.school.accessCode}`,
+            message: `Bonjour ${params.school.contactName || ''},\n\nVotre photographe vous a écrit :\n\n"${finalBody}"${attachmentNote}\n\nCode d'accès : ${params.school.accessCode}`,
           });
         }
         if (params.school.apeEnabled && params.school.apeEmail) {
@@ -836,10 +862,16 @@ export async function sendImmutableMessage(params: {
           });
         }
       } else {
+        const tag =
+          params.senderRole === 'partner'
+            ? 'Partenaire Pro'
+            : params.senderRole === 'ape'
+            ? 'APE'
+            : 'École';
         void sendEmailViaEmailJS(emailCfg, {
           toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
-          subject: `[Message ${params.senderRole === 'ape' ? 'APE' : 'École'}] ${params.school.schoolName}`,
-          message: `Nouveau message de ${params.senderName} (${params.school.schoolName} - ${params.school.city}) :\n\n"${finalBody}"${attachmentNote}`,
+          subject: `[Message ${tag}] ${params.school.schoolName}`,
+          message: `Nouveau message de ${params.senderName} (${params.school.schoolName}) :\n\n"${finalBody}"${attachmentNote}`,
           replyTo: params.school.authorizedEmail,
         });
       }
@@ -852,8 +884,81 @@ export async function sendImmutableMessage(params: {
 }
 
 // ============================================================================
-// 6. VALIDATION ÉCOLE → DATES EN ATTENTE (BLEU) + NOTIFICATION GMAIL
+// 6. VALIDATION ÉCOLE & PRÉ-RÉSERVATION PARTENAIRE PRO
 // ============================================================================
+export async function submitPartnerDateHold(params: {
+  partner: AuthorizedSchool;
+  brandName: string;
+  selectedDates: string[];
+  proposedSchoolName: string;
+  notes: string;
+}): Promise<{ reference: string }> {
+  await ensureAnonymousSession();
+  const yearShort = String(new Date().getFullYear()).slice(-2);
+  const reference = `PRO-${yearShort}-${Math.floor(10000 + Math.random() * 90000)}`;
+  const combinedNotes = [
+    params.proposedSchoolName.trim() ? `École proposée : ${params.proposedSchoolName.trim()}` : '',
+    params.notes.trim(),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  await saveSchoolProject({
+    school: params.partner,
+    selectedDates: params.selectedDates,
+    selectedBackdropId: '',
+    selectedPackagingId: '',
+    shootConditions: { siblings: 'oui', accessHours: '', notes: combinedNotes },
+    products: [],
+    status: 'validated',
+    confirmationStatus: 'pending',
+    lastReference: reference,
+  });
+
+  await setDoc(doc(db, 'calendarHolds', params.partner.id), {
+    schoolId: params.partner.id,
+    dates: params.selectedDates.slice(0, 30),
+    status: 'pending',
+    updatedAt: serverTimestamp(),
+  });
+
+  const msgLines = [
+    `Pré-réservation Partenaire Pro (Réf. ${reference}) — En attente de confirmation`,
+    `Dates demandées : ${params.selectedDates.join(', ')}`,
+    params.proposedSchoolName.trim()
+      ? `École proposée en sous-traitance : ${params.proposedSchoolName.trim()}`
+      : '',
+    params.notes.trim() ? `Précisions : ${params.notes.trim()}` : '',
+  ].filter(Boolean);
+
+  await sendImmutableMessage({
+    school: params.partner,
+    senderRole: 'partner',
+    senderName: params.partner.contactName || params.partner.schoolName,
+    body: msgLines.join('\n'),
+    messageType: 'validation_summary',
+  });
+
+  const emailCfg = await getEmailRuntimeConfig();
+  await sendEmailViaEmailJS(emailCfg, {
+    toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
+    subject: `[PARTENAIRE PRO - À CONFIRMER] ${params.partner.schoolName} — ${params.selectedDates.join(', ')} (${reference})`,
+    message: [
+      `PRE-RÉSERVATION PARTENAIRE PRO (SOUS-TRAITANCE)`,
+      `Partenaire : ${params.partner.schoolName} (${params.partner.city})`,
+      `Contact : ${params.partner.contactName} · ${params.partner.authorizedEmail} · ${params.partner.phone}`,
+      `Dates demandées (actuellement en BLEU) : ${params.selectedDates.join(', ')}`,
+      `École proposée : ${params.proposedSchoolName.trim() || 'Non précisée'}`,
+      `Précisions : ${params.notes.trim() || 'Aucune'}`,
+      '',
+      `Rendez-vous dans votre Espace Photographe -> Écoles, APE & Partenaires pour confirmer ou libérer la date.`,
+    ].join('\n'),
+    replyTo: params.partner.authorizedEmail,
+  });
+
+  return { reference };
+}
+
 export async function validateConfigurationAndDispatchInvisibly(params: {
   school: AuthorizedSchool;
   brandName: string;
@@ -862,7 +967,7 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
   selectedPackaging: PackagingOption | undefined;
   shootConditions: ShootConditions;
   products: ConfiguredProduct[];
-  senderRole: 'school' | 'photographer' | 'ape';
+  senderRole: 'school' | 'photographer' | 'ape' | 'partner';
   customBackdropLabel?: string;
 }): Promise<{ reference: string }> {
   const user = await ensureAnonymousSession();
@@ -890,7 +995,6 @@ export async function validateConfigurationAndDispatchInvisibly(params: {
     lastReference: reference,
   });
 
-  // Passe les dates en BLEU (En attente de confirmation) sur le calendrier
   await setDoc(doc(db, 'calendarHolds', params.school.id), {
     schoolId: params.school.id,
     dates: params.selectedDates.slice(0, 30),
@@ -1070,8 +1174,9 @@ export async function restoreFullBackupData(backup: FullBackupPayload): Promise<
     const { id: _ignored, ...rest } = s;
     await setDoc(doc(db, 'schools', id), { ...rest, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     const accessCode = String(s.accessCode || '').trim().toUpperCase();
+    const role = s.accountType === 'partner' ? 'partner' : 'school';
     if (accessCode) {
-      await setDoc(doc(db, 'accessCodes', accessCode), { schoolId: id, role: 'school', active: s.active !== false, updatedAt: serverTimestamp() });
+      await setDoc(doc(db, 'accessCodes', accessCode), { schoolId: id, role, active: s.active !== false, updatedAt: serverTimestamp() });
     }
     const apeCode = String(s.apeCode || '').trim().toUpperCase();
     if (s.apeEnabled && apeCode && apeCode !== accessCode) {
