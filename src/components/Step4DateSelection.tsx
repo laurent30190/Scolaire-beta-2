@@ -230,7 +230,10 @@ export default function Step4DateSelection({
               const isClosedPeriod = season === null;
               const vacZones = getVacationZonesForDate(iso);
               const isHoliday = isFrenchPublicHoliday(iso);
-              const isZoneHoliday = isSchoolZoneOnHoliday(iso, schoolZone);
+              // Les Partenaires Pro travaillent sur plusieurs zones : on ne bloque pas une zone précise
+              const isZoneHoliday = partnerMode
+                ? isHoliday
+                : isSchoolZoneOnHoliday(iso, schoolZone);
 
               const isBooked = !isWeekend && !isPast && !isClosedPeriod && unavailableDates.has(iso);
               const isSelected = selectedDates.includes(iso);
@@ -341,9 +344,7 @@ export default function Step4DateSelection({
                     {confirmationStatus === 'pending'
                       ? ' · En attente de confirmation du photographe'
                       : ''}
-                    {confirmationStatus === 'confirmed'
-                      ? ' · Prise de vue confirmée !'
-                      : ''}
+                    {confirmationStatus === 'confirmed' ? ' · Prise de vue confirmée !' : ''}
                   </p>
                   {!hideCommercialInfo && (
                     <p className="mt-0.5 opacity-90">
@@ -397,13 +398,15 @@ export default function Step4DateSelection({
             </span>
             <span className="inline-flex items-center gap-2">
               <span className="h-3.5 w-3.5 rounded border border-slate-200 bg-slate-100" />
-              <span>Week-end / Vacances / Été</span>
+              <span>{partnerMode ? 'Week-end / Férié / Été' : 'Week-end / Vacances / Été'}</span>
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-slate-200/70">
             <span className="font-semibold text-slate-700">
-              Vacances scolaires (secteur : {ZONE_METADATA[schoolZone].label}) :
+              {partnerMode
+                ? 'Vacances scolaires (repères toutes zones) :'
+                : `Vacances scolaires (secteur : ${ZONE_METADATA[schoolZone].label}) :`}
             </span>
             {(['A', 'B', 'C'] as SchoolZone[]).map((z) => (
               <span
@@ -463,7 +466,6 @@ export default function Step4DateSelection({
         </div>
       </section>
 
-      {/* Formulaire de pré-réservation dédié au Partenaire Pro */}
       {partnerMode && onSubmitPartnerHold && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
           <div>
