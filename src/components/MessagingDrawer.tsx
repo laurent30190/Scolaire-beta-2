@@ -9,7 +9,7 @@ interface MessagingDrawerProps {
   onClose: () => void;
   school: AuthorizedSchool;
   messages: SchoolMessage[];
-  senderRole: 'school' | 'photographer' | 'ape';
+  senderRole: 'school' | 'photographer' | 'ape' | 'partner';
   senderName: string;
   canSend?: boolean;
   demoMode?: boolean;
@@ -83,7 +83,6 @@ export default function MessagingDrawer({
     }
   };
 
-  // Permet aussi de coller directement une capture d'écran (Ctrl+V) dans la messagerie
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -162,7 +161,7 @@ export default function MessagingDrawer({
             <div className="py-12 text-center">
               <p className="text-sm font-medium text-slate-700">Aucun message pour le moment</p>
               <p className="mt-1 text-xs text-slate-500 max-w-xs mx-auto">
-                Posez vos questions ou envoyez une photo / un plan de la salle au photographe.
+                Échangez directement avec le photographe ou envoyez des documents.
               </p>
             </div>
           ) : (
