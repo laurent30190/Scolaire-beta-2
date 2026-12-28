@@ -127,34 +127,35 @@ export default function Step4DateSelection({
   const activeSeasonLabel = formatSeasonWithYear(activeSeason, selectedDates);
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-100">
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+      {/* 1. EN-TÊTE + MOIS/ANNÉE COLLÉ AU CALENDRIER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-[#1E3A8A]">
             <Calendar className="h-5 w-5" aria-hidden="true" />
             Quand souhaitez-vous faire les photos ?
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Touchez une période ci-dessous puis cliquez sur un ou plusieurs jours disponibles (vert).
+            Cliquez sur un ou plusieurs jours disponibles (vert).
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
           <button
             type="button"
             onClick={handlePrevMonth}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
             aria-label="Mois précédent"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="min-w-[140px] text-center text-sm font-semibold text-[#1E3A8A] tabular-nums">
+          <span className="min-w-[140px] text-center text-base font-bold text-[#1E3A8A] tabular-nums">
             {monthTitle}
           </span>
           <button
             type="button"
             onClick={handleNextMonth}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
             aria-label="Mois suivant"
           >
             <ChevronRight className="h-4 w-4" />
@@ -162,93 +163,16 @@ export default function Step4DateSelection({
         </div>
       </div>
 
-      {/* Boutons par période */}
-      <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        {seasons.map((s) => {
-          const pct = getSeasonDiscountPercent(s);
-          const targetYear = getTargetYearForSeason(s.id);
-          const titleWithYear = formatSeasonWithYear(s, `${targetYear}-01-01`);
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => jumpToSeasonMonth(s.id)}
-              className={`rounded-xl border px-3.5 py-3 text-left text-xs transition-colors cursor-pointer ${
-                pct > 0
-                  ? 'border-emerald-200 bg-emerald-50/40 hover:border-emerald-400'
-                  : 'border-slate-200 bg-slate-50/70 hover:border-[#1E3A8A]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#1E3A8A]">{titleWithYear}</span>
-                {!demoMode && (
-                  <span className={`font-semibold ${pct > 0 ? 'text-emerald-700' : 'text-slate-600'}`}>
-                    {pct > 0 ? `Remise -${pct} %` : 'Tarif de base'}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-slate-500">{s.description}</p>
-              {!demoMode && pct > 0 && (
-                <p className="mt-1 font-semibold text-emerald-700">
-                  Marge école plus importante !
-                </p>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
       {readOnlyDates && (
-        <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
           <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Accès APE : vous pouvez consulter les dates sans les modifier.</span>
         </div>
       )}
 
-      {/* Légende disponibilités + couleurs officielles des 3 zones */}
-      <div className="mt-4 space-y-2 rounded-xl bg-slate-50/80 border border-slate-100 p-3 text-xs text-slate-600">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded border border-emerald-300 bg-emerald-50" />
-            <span>Libre</span>
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded bg-emerald-600" />
-            <span>Votre choix</span>
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded border border-sky-400 bg-sky-100" />
-            <span className="font-medium text-sky-900">En attente de confirmation</span>
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded border border-red-200 bg-red-50" />
-            <span>Confirmé / Indisponible</span>
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded border border-slate-200 bg-slate-100" />
-            <span>Week-end / Vacances / Été</span>
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-slate-200/70">
-          <span className="font-semibold text-slate-700">
-            Vacances scolaires (votre établissement : {ZONE_METADATA[schoolZone].label}) :
-          </span>
-          {(['A', 'B', 'C'] as SchoolZone[]).map((z) => (
-            <span
-              key={z}
-              title={ZONE_METADATA[z].academies}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${ZONE_METADATA[z].badgeClass}`}
-            >
-              <span className={`h-2 w-2 rounded-full ${ZONE_METADATA[z].barClass}`} />
-              {ZONE_METADATA[z].label}
-            </span>
-          ))}
-        </div>
-      </div>
-
+      {/* 2. CALENDRIER */}
       <div
-        className={`mt-4 transition-opacity duration-150 ${
+        className={`transition-opacity duration-150 ${
           loadingCalendar ? 'opacity-60' : 'opacity-100'
         }`}
       >
@@ -286,7 +210,9 @@ export default function Step4DateSelection({
               !isWeekend && !isPast && !isClosedPeriod && !isZoneHoliday && !isBooked && !isPendingOther;
 
             let buttonClass = 'border-slate-200/70 bg-slate-50 text-slate-400 cursor-not-allowed';
-            let statusText = isHoliday
+            let statusText = isWeekend
+              ? 'Week-end'
+              : isHoliday
               ? 'Férié'
               : isZoneHoliday
               ? `Vac. ${schoolZone}`
@@ -335,7 +261,6 @@ export default function Step4DateSelection({
                   {statusText}
                 </span>
 
-                {/* Barres officielles des zones de vacances scolaires (A Orange, B Bleu, C Vert) */}
                 {vacZones.length > 0 && (
                   <span className="absolute bottom-1 inset-x-1.5 flex gap-0.5 justify-center">
                     {vacZones.map((z) => (
@@ -352,7 +277,8 @@ export default function Step4DateSelection({
         </div>
       </div>
 
-      <div className="mt-5 pt-4 border-t border-slate-100 space-y-3">
+      {/* Date(s) choisie(s) */}
+      <div className="pt-2 border-t border-slate-100 space-y-3">
         {selectedDates.length === 0 ? (
           <p className="text-xs text-slate-500">
             Aucune date choisie pour l’instant : cliquez sur une case verte ci-dessus.
@@ -376,7 +302,9 @@ export default function Step4DateSelection({
                     (activeDiscount > 0
                       ? ` · Remise de -${activeDiscount} % appliquée`
                       : ' · Tarif de base')}
-                  {confirmationStatus === 'pending' ? ' · En attente de confirmation du photographe' : ''}
+                  {confirmationStatus === 'pending'
+                    ? ' · En attente de confirmation du photographe'
+                    : ''}
                 </p>
                 {!demoMode && (
                   <p className="mt-0.5 opacity-90">
@@ -408,6 +336,89 @@ export default function Step4DateSelection({
             </div>
           </div>
         )}
+      </div>
+
+      {/* 3. EXPLICATIONS / LÉGENDES DU CALENDRIER JUSTE APRÈS LE CALENDRIER */}
+      <div className="space-y-2 rounded-xl bg-slate-50/80 border border-slate-100 p-3.5 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-emerald-300 bg-emerald-50" />
+            <span>Libre</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded bg-emerald-600" />
+            <span>Votre choix</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-sky-400 bg-sky-100" />
+            <span className="font-medium text-sky-900">En attente de confirmation</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-red-200 bg-red-50" />
+            <span>Confirmé / Indisponible</span>
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3.5 w-3.5 rounded border border-slate-200 bg-slate-100" />
+            <span>Week-end / Vacances / Été</span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-slate-200/70">
+          <span className="font-semibold text-slate-700">
+            Vacances scolaires (votre établissement : {ZONE_METADATA[schoolZone].label}) :
+          </span>
+          {(['A', 'B', 'C'] as SchoolZone[]).map((z) => (
+            <span
+              key={z}
+              title={ZONE_METADATA[z].academies}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${ZONE_METADATA[z].badgeClass}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${ZONE_METADATA[z].barClass}`} />
+              {ZONE_METADATA[z].label}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* 4. LES 3 PÉRIODES TOUT EN BAS DE LA PAGE */}
+      <div className="pt-2 border-t border-slate-100 space-y-2.5">
+        <p className="text-xs font-semibold text-slate-500">
+          Accès rapide aux périodes (cliquez pour afficher le calendrier de la période) :
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {seasons.map((s) => {
+            const pct = getSeasonDiscountPercent(s);
+            const targetYear = getTargetYearForSeason(s.id);
+            const titleWithYear = formatSeasonWithYear(s, `${targetYear}-01-01`);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => jumpToSeasonMonth(s.id)}
+                className={`rounded-xl border px-3.5 py-3 text-left text-xs transition-colors cursor-pointer ${
+                  pct > 0
+                    ? 'border-emerald-200 bg-emerald-50/40 hover:border-emerald-400'
+                    : 'border-slate-200 bg-slate-50/70 hover:border-[#1E3A8A]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#1E3A8A]">{titleWithYear}</span>
+                  {!demoMode && (
+                    <span className={`font-semibold ${pct > 0 ? 'text-emerald-700' : 'text-slate-600'}`}>
+                      {pct > 0 ? `Remise -${pct} %` : 'Tarif de base'}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-slate-500">{s.description}</p>
+                {!demoMode && pct > 0 && (
+                  <p className="mt-1 font-semibold text-emerald-700">
+                    Marge école plus importante !
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
