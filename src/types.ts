@@ -8,6 +8,8 @@ export type SeasonId = 'automne' | 'hiver' | 'printemps';
 
 export type SchoolZone = 'A' | 'B' | 'C';
 
+export type AccountType = 'school' | 'partner';
+
 export interface SeasonConfig {
   id: SeasonId;
   label: string;
@@ -127,6 +129,7 @@ export interface PhotographerPrivateSettings {
 
 export interface AuthorizedSchool {
   id: string;
+  accountType?: AccountType;
   schoolName: string;
   city: string;
   contactName: string;
@@ -192,7 +195,7 @@ export interface SchoolMessage {
   id: string;
   schoolId: string;
   schoolAuthorizedEmail: string;
-  senderRole: 'school' | 'photographer' | 'ape';
+  senderRole: 'school' | 'photographer' | 'ape' | 'partner';
   senderName: string;
   senderEmail: string;
   authorUid: string;
