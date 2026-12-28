@@ -6,6 +6,8 @@ export type SiblingOption = 'oui' | 'non';
 
 export type SeasonId = 'automne' | 'hiver' | 'printemps';
 
+export type SchoolZone = 'A' | 'B' | 'C';
+
 export interface SeasonConfig {
   id: SeasonId;
   label: string;
@@ -13,7 +15,7 @@ export interface SeasonConfig {
   description: string;
   startMonthDay: string; // ex: "09-01"
   endMonthDay: string;   // ex: "12-20"
-  multiplier: number;    // ex: 1.00 pour Rentrée, 0.85 pour -15 %
+  multiplier: number;
   discountPercent?: number;
 }
 
@@ -98,6 +100,7 @@ export interface StudioCatalogSettings {
   studioSubtitle: string;
   contactPhone: string;
   defaultNetRatio: number;
+  defaultSchoolZone?: SchoolZone;
   products: ProductConfigItem[];
   packagingOptions: PackagingOption[];
   backdrops: StudioBackdrop[];
@@ -113,6 +116,8 @@ export interface PhotographerPrivateSettings {
   notificationEmail: string;
   googleCalendarId: string;
   googleCalendarUseDemo: boolean;
+  googleAppsScriptUrl?: string;
+  googleAppsScriptKey?: string;
   adminCode?: string;
   emailjsServiceId?: string;
   emailjsTemplateId?: string;
@@ -131,6 +136,7 @@ export interface AuthorizedSchool {
   studentCount: string;
   accessCode: string;
   active: boolean;
+  schoolZone?: SchoolZone;
   apeEnabled?: boolean;
   apeCode?: string;
   apeEmail?: string;
@@ -156,8 +162,16 @@ export interface SchoolProjectDoc {
   notes: string;
   catalogSelections: CatalogSelectionEntry[];
   status: 'draft' | 'validated';
+  confirmationStatus?: 'none' | 'pending' | 'confirmed';
   lastReference: string;
   createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface CalendarHoldDoc {
+  schoolId: string;
+  dates: string[];
+  status: 'pending' | 'confirmed';
   updatedAt?: Timestamp | null;
 }
 
