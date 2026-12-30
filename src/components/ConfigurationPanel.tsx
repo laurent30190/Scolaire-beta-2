@@ -222,7 +222,7 @@ export default function ConfigurationPanel({
   const flashSuccess = (message: string) => {
     setErrorMsg('');
     setFeedback(message);
-    window.setTimeout(() => setFeedback(''), 4000);
+    window.setTimeout(() => setFeedback(''), 5000);
   };
 
   const persistStudio = async (overrides?: Partial<Omit<StudioCatalogSettings, 'updatedAt'>>) => {
@@ -330,12 +330,16 @@ export default function ConfigurationPanel({
     setSaving(true);
     setErrorMsg('');
     try {
-      await releaseSchoolShootBooking({
+      const res = await releaseSchoolShootBooking({
         school,
         dates,
         brandName: studioSettings.brandName,
       });
-      flashSuccess(`Dates libérées pour ${school.schoolName}.`);
+      flashSuccess(
+        res.calendarDeleted
+          ? `Dates libérées pour ${school.schoolName} et supprimées de Google Calendar !`
+          : `Dates libérées dans l’application pour ${school.schoolName}.`
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la libération.');
     } finally {
@@ -371,12 +375,16 @@ export default function ConfigurationPanel({
     setSaving(true);
     setErrorMsg('');
     try {
-      await releasePartnerBooking({
+      const res = await releasePartnerBooking({
         booking,
         partner,
         brandName: studioSettings.brandName,
       });
-      flashSuccess(`Date libérée pour « ${booking.schoolName} ».`);
+      flashSuccess(
+        res.calendarDeleted
+          ? `Date libérée pour « ${booking.schoolName} » et supprimée de Google Calendar !`
+          : `Date libérée dans l’application pour « ${booking.schoolName} ».`
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la libération.');
     } finally {
@@ -1093,7 +1101,13 @@ export default function ConfigurationPanel({
                                 <button
                                   type="button"
                                   disabled={saving}
-                                  onClick={() => setEditingPartnerBooking(b)}
+                                  onClick={() =>
+                                    setEditingPartnerBooking({
+                                      ...b,
+                                      groupPhotoSize:
+                                        b.groupPhotoSize === '20x30 cm' ? '20x30 cm' : '18x24 cm',
+                                    })
+                                  }
                                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-[#1E3A8A] hover:bg-slate-50 cursor-pointer"
                                 >
                                   <Pencil className="h-3 w-3" aria-hidden="true" />
@@ -1129,7 +1143,6 @@ export default function ConfigurationPanel({
             )}
           </section>
 
-          {/* MODALE COMPLÉTER / MODIFIER UNE ÉCOLE PROPOSÉE PAR UN PARTENAIRE */}
           {editingPartnerBooking && (
             <div
               className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
@@ -1225,7 +1238,6 @@ export default function ConfigurationPanel({
                       }
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                     >
-                      <option value="15x23 cm">15x23 cm</option>
                       <option value="18x24 cm">18x24 cm</option>
                       <option value="20x30 cm">20x30 cm</option>
                     </select>
@@ -1306,7 +1318,6 @@ export default function ConfigurationPanel({
             </div>
           )}
 
-          {/* MODALE GESTION CODES + APE + ZONE */}
           {editingAccount && (
             <div
               className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
@@ -1343,7 +1354,12 @@ export default function ConfigurationPanel({
                         <button
                           type="button"
                           onClick={() =>
-                            setReplacementCodeInput(generateSchoolCode(editingAccount.schoolName))
+                            setReplacementCodeInput(
+                              generateSchoolCode(
+                                editingAccount.schoolName,
+                                editingAccount.accountType === 'partner' ? 'PRO' : ''
+                              )
+                            )
                           }
                           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50"
                         >
