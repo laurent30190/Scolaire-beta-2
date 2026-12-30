@@ -7,7 +7,7 @@ interface SchoolCodeModalProps {
   isOpen: boolean;
   onClose: () => void;
   school: AuthorizedSchool;
-  onSuccess: () => void;
+  onSuccess: (newHashKey: string) => void;
 }
 
 export default function SchoolCodeModal({
@@ -39,11 +39,11 @@ export default function SchoolCodeModal({
 
     setSaving(true);
     try {
-      await changeSchoolOwnAccessCode(school, newCode.trim());
+      const newHashKey = await changeSchoolOwnAccessCode(school, newCode.trim());
       setDone(true);
       setNewCode('');
       setConfirmCode('');
-      onSuccess();
+      onSuccess(newHashKey);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de modifier votre code.');
     } finally {
