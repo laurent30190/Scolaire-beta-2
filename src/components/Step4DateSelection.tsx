@@ -34,6 +34,11 @@ import {
 
 const WEEK_DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
+export interface PartnerCalendarEntry {
+  schoolName: string;
+  status: 'pending' | 'confirmed';
+}
+
 interface Step4DateSelectionProps {
   manualBookedDates: string[];
   pendingDates?: string[];
@@ -47,6 +52,8 @@ interface Step4DateSelectionProps {
   readOnlyDates?: boolean;
   demoMode?: boolean;
   partnerMode?: boolean;
+  partnerOwnDateLabels?: Record<string, PartnerCalendarEntry>;
+  onSelectPartnerDate?: (isoDate: string) => void;
   partnerProposedSchool?: string;
   onChangePartnerProposedSchool?: (val: string) => void;
   partnerNotes?: string;
@@ -70,6 +77,8 @@ export default function Step4DateSelection({
   readOnlyDates = false,
   demoMode = false,
   partnerMode = false,
+  partnerOwnDateLabels = {},
+  onSelectPartnerDate,
   partnerProposedSchool = '',
   onChangePartnerProposedSchool,
   partnerNotes = '',
@@ -165,11 +174,13 @@ export default function Step4DateSelection({
             <h2 className="flex items-center gap-2 text-lg font-bold text-[#1E3A8A]">
               <Calendar className="h-5 w-5" aria-hidden="true" />
               {partnerMode
-                ? 'Choisissez une date à pré-réserver'
+                ? 'Calendrier de vos pré-réservations'
                 : 'Quand souhaitez-vous faire les photos ?'}
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Cliquez sur un ou plusieurs jours disponibles (vert).
+              {partnerMode
+                ? 'Cliquez sur un jour vert pour proposer une nouvelle école, ou sur l’une de vos écoles pour la consulter.'
+                : 'Cliquez sur un ou plusieurs jours disponibles (vert).'}
             </p>
           </div>
 
@@ -230,16 +241,16 @@ export default function Step4DateSelection({
               const isClosedPeriod = season === null;
               const vacZones = getVacationZonesForDate(iso);
               const isHoliday = isFrenchPublicHoliday(iso);
-              // Les Partenaires Pro travaillent sur plusieurs zones : on ne bloque pas une zone précise
               const isZoneHoliday = partnerMode
                 ? isHoliday
                 : isSchoolZoneOnHoliday(iso, schoolZone);
 
+              const partnerEntry = partnerMode ? partnerOwnDateLabels[iso] : undefined;
               const isBooked = !isWeekend && !isPast && !isClosedPeriod && unavailableDates.has(iso);
               const isSelected = selectedDates.includes(iso);
               const isPending = !isBooked && pendingSet.has(iso);
               const isPendingOwn = isSelected && confirmationStatus === 'pending';
-              const isPendingOther = isPending && !isSelected;
+              const isPendingOther = isPending && !isSelected && !partnerEntry;
 
               const isAvailable =
                 !isWeekend &&
@@ -247,7 +258,8 @@ export default function Step4DateSelection({
                 !isClosedPeriod &&
                 !isZoneHoliday &&
                 !isBooked &&
-                !isPendingOther;
+                !isPendingOther &&
+                !partnerEntry;
 
               let buttonClass = 'border-slate-200/70 bg-slate-50 text-slate-400 cursor-not-allowed';
               let statusText = isWeekend
@@ -260,20 +272,26 @@ export default function Step4DateSelection({
                 ? 'Fermé'
                 : 'Passé';
 
-              if (isBooked) {
+              if (partnerEntry) {
+                if (partnerEntry.status === 'confirmed') {
+                  buttonClass =
+                    'border-red-700 bg-red-600 text-white cursor-pointer font-semibold ring-2 ring-red-200';
+                } else {
+                  buttonClass =
+                    'border-sky-700 bg-sky-600 text-white cursor-pointer font-semibold ring-2 ring-sky-200';
+                }
+                statusText = partnerEntry.schoolName;
+              } else if (isSelected) {
+                buttonClass = isPendingOwn
+                  ? 'border-sky-700 bg-sky-600 text-white cursor-pointer font-semibold ring-2 ring-sky-200'
+                  : 'border-emerald-700 bg-emerald-600 text-white cursor-pointer font-semibold ring-2 ring-emerald-200';
+                statusText = isPendingOwn ? 'En attente' : 'Choisi';
+              } else if (isBooked) {
                 buttonClass = 'border-red-200/90 bg-red-50/80 text-red-700/80 cursor-not-allowed';
                 statusText = 'Pris';
-              } else if (isPendingOwn) {
-                buttonClass =
-                  'border-sky-700 bg-sky-600 text-white cursor-pointer font-semibold ring-2 ring-sky-200';
-                statusText = 'En attente';
               } else if (isPendingOther) {
                 buttonClass = 'border-sky-300 bg-sky-100 text-sky-900 cursor-not-allowed font-medium';
                 statusText = 'En attente';
-              } else if (isSelected) {
-                buttonClass =
-                  'border-emerald-700 bg-emerald-600 text-white cursor-pointer font-semibold ring-2 ring-emerald-200';
-                statusText = 'Choisi';
               } else if (isAvailable) {
                 buttonClass =
                   'border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100 hover:border-emerald-300 cursor-pointer font-medium';
@@ -281,23 +299,38 @@ export default function Step4DateSelection({
               }
 
               const tooltipParts = [`${dateObj.getDate()} ${monthTitle} — ${statusText}`];
+              if (partnerEntry) {
+                tooltipParts.push(
+                  partnerEntry.status === 'confirmed' ? 'Confirmée' : 'En attente de confirmation'
+                );
+              }
               if (vacZones.length > 0) {
                 tooltipParts.push(`Vacances : Zone ${vacZones.join(', ')}`);
               }
+
+              const canClick = Boolean(
+                !readOnlyDates && (isAvailable || isSelected || (partnerEntry && onSelectPartnerDate))
+              );
 
               return (
                 <button
                   key={iso}
                   type="button"
                   title={tooltipParts.join(' · ')}
-                  disabled={readOnlyDates || (!isAvailable && !isSelected)}
-                  onClick={() => !readOnlyDates && (isAvailable || isSelected) && onToggleDate(iso)}
+                  disabled={!canClick}
+                  onClick={() => {
+                    if (partnerEntry && onSelectPartnerDate) {
+                      onSelectPartnerDate(iso);
+                    } else if (isAvailable || isSelected) {
+                      onToggleDate(iso);
+                    }
+                  }}
                   aria-label={tooltipParts.join(' — ')}
                   aria-pressed={isSelected}
-                  className={`relative flex h-14 sm:h-16 flex-col items-center justify-center rounded-xl border text-sm tabular-nums transition-colors duration-150 overflow-hidden ${buttonClass}`}
+                  className={`relative flex h-14 sm:h-16 flex-col items-center justify-center rounded-xl border text-sm tabular-nums transition-colors duration-150 overflow-hidden px-0.5 ${buttonClass}`}
                 >
                   <span>{dateObj.getDate()}</span>
-                  <span className="hidden sm:block text-[9px] leading-tight opacity-85">
+                  <span className="hidden sm:block max-w-full truncate px-1 text-[9px] leading-tight opacity-90">
                     {statusText}
                   </span>
 
