@@ -105,3 +105,35 @@ export async function createCalendarEventViaAppsScript(
     return false;
   }
 }
+
+export async function deleteCalendarEventViaAppsScript(
+  config: { googleAppsScriptUrl?: string; googleAppsScriptKey?: string },
+  params: {
+    title: string;
+    dates: string[];
+    schoolName?: string;
+  }
+): Promise<boolean> {
+  const scriptUrl = (config.googleAppsScriptUrl || '').trim();
+  if (!scriptUrl || params.dates.length === 0) return false;
+
+  try {
+    const res = await fetch(scriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        key: (config.googleAppsScriptKey || 'Lauser-Cal-2030').trim(),
+        action: 'deleteEvent',
+        title: params.title,
+        schoolName: params.schoolName || '',
+        dates: params.dates,
+      }),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { ok?: boolean };
+    return Boolean(data.ok);
+  } catch (err) {
+    console.error('Erreur suppression Google Calendar :', err);
+    return false;
+  }
+}
