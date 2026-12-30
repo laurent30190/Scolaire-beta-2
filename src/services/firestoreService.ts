@@ -703,11 +703,12 @@ export async function savePartnerBooking(params: {
   const reference =
     params.existingReference || `PRO-${yearShort}-${Math.floor(10000 + Math.random() * 90000)}`;
   const cleanDates = [...params.dates].sort().slice(0, 30);
+  const cleanSchoolName = params.schoolName.trim().slice(0, 150) || 'École à préciser';
 
   const payload = {
     partnerId: params.partner.id,
     partnerName: params.partner.schoolName,
-    schoolName: params.schoolName.trim().slice(0, 150),
+    schoolName: cleanSchoolName,
     city: params.city.trim().slice(0, 100),
     dates: cleanDates,
     studentCount: params.studentCount.trim().slice(0, 20),
@@ -722,45 +723,60 @@ export async function savePartnerBooking(params: {
   };
 
   const ref = doc(db, 'partnerBookings', bookingId);
-  if (params.existingId) {
-    await updateDoc(ref, payload);
-  } else {
-    await setDoc(ref, {
-      ...payload,
-      createdAt: serverTimestamp(),
-    });
+  try {
+    if (params.existingId) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Erreur enregistrement dossier (partnerBookings) : ${msg}`);
   }
 
-  await setDoc(doc(db, 'calendarHolds', bookingId), {
-    schoolId: params.partner.id,
-    dates: cleanDates,
-    status: 'pending',
-    updatedAt: serverTimestamp(),
-  });
+  try {
+    await setDoc(doc(db, 'calendarHolds', bookingId), {
+      schoolId: params.partner.id,
+      dates: cleanDates,
+      status: 'pending',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Erreur blocage calendrier (calendarHolds) : ${msg}`);
+  }
 
   const summaryLines = [
     `Pré-réservation Partenaire Pro (${reference}) — En attente de confirmation`,
-    `École proposée : ${payload.schoolName}${payload.city ? ` (${payload.city})` : ''}`,
+    `École proposée : ${cleanSchoolName}${payload.city ? ` (${payload.city})` : ''}`,
     `Date(s) : ${cleanDates.join(', ')}`,
     `Effectif : ${payload.classCount || '-'} classes · ${payload.studentCount || '-'} élèves`,
     `Groupe : ${payload.groupPhotoSize} · Min. photos/élève : ${payload.minPhotosPerStudent} · Fratries : ${payload.siblings === 'oui' ? 'Oui' : 'Non'}`,
     payload.notes ? `Particularités : ${payload.notes}` : '',
   ].filter(Boolean);
 
-  await sendImmutableMessage({
-    school: params.partner,
-    senderRole: 'partner',
-    senderName: params.partner.contactName || params.partner.schoolName,
-    body: summaryLines.join('\n'),
-    messageType: 'validation_summary',
-  });
+  try {
+    await sendImmutableMessage({
+      school: params.partner,
+      senderRole: 'partner',
+      senderName: params.partner.contactName || params.partner.schoolName,
+      body: summaryLines.join('\n'),
+      messageType: 'validation_summary',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Erreur trace messagerie : ${msg}`);
+  }
 
   const emailCfg = await getEmailRuntimeConfig();
   await sendEmailViaEmailJS(emailCfg, {
     toEmail: emailCfg.notificationEmail || 'lsphotopro30@gmail.com',
-    subject: `[PARTENAIRE PRO - À CONFIRMER] ${payload.schoolName} (${cleanDates.join(', ')})`,
+    subject: `[PARTENAIRE PRO - À CONFIRMER] ${cleanSchoolName} (${cleanDates.join(', ')})`,
     message: [
-      `NOUVELLE ÉCOLE PROPOSÉE EN SOUS-TRAITANCE`,
+      `NOUVELLE PRÉ-RÉSERVATION EN SOUS-TRAITANCE`,
       `Partenaire : ${params.partner.schoolName} (${params.partner.contactName} · ${params.partner.authorizedEmail})`,
       '',
       ...summaryLines,
@@ -771,6 +787,32 @@ export async function savePartnerBooking(params: {
   });
 
   return { id: bookingId, reference };
+}
+
+export async function updatePartnerBookingDetails(
+  bookingId: string,
+  updates: {
+    schoolName: string;
+    city: string;
+    classCount: string;
+    studentCount: string;
+    groupPhotoSize: string;
+    minPhotosPerStudent: string;
+    siblings: SiblingOption;
+    notes: string;
+  }
+): Promise<void> {
+  await updateDoc(doc(db, 'partnerBookings', bookingId), {
+    schoolName: updates.schoolName.trim().slice(0, 150) || 'École à préciser',
+    city: updates.city.trim().slice(0, 100),
+    classCount: updates.classCount.trim().slice(0, 20),
+    studentCount: updates.studentCount.trim().slice(0, 20),
+    groupPhotoSize: updates.groupPhotoSize.trim().slice(0, 40),
+    minPhotosPerStudent: updates.minPhotosPerStudent.trim().slice(0, 20),
+    siblings: updates.siblings,
+    notes: updates.notes.trim().slice(0, 2000),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function deletePartnerBooking(booking: PartnerBookingDoc): Promise<void> {
@@ -1200,7 +1242,7 @@ export async function submitPartnerDateHold(params: {
 }): Promise<{ reference: string }> {
   const res = await savePartnerBooking({
     partner: params.partner,
-    schoolName: params.proposedSchoolName || 'École proposée',
+    schoolName: params.proposedSchoolName || 'École à préciser',
     city: params.partner.city || '',
     dates: params.selectedDates,
     studentCount: '',
