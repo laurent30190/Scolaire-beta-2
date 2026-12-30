@@ -74,7 +74,6 @@ export default function PartnerWorkspace({
     return () => unsub();
   }, [partner.id]);
 
-  // Carte des dates réservées par ce partenaire (avec le nom de ses écoles)
   const partnerOwnDateLabels = useMemo(() => {
     const map: Record<string, PartnerCalendarEntry> = {};
     for (const b of bookings) {
@@ -109,7 +108,7 @@ export default function PartnerWorkspace({
     setEditingBookingId(booking.id);
     setEditingReference(booking.reference);
     setSelectedDates([...booking.dates]);
-    setSchoolName(booking.schoolName);
+    setSchoolName(booking.schoolName === 'École à préciser' ? '' : booking.schoolName);
     setCity(booking.city);
     setClassCount(booking.classCount);
     setStudentCount(booking.studentCount);
@@ -143,10 +142,6 @@ export default function PartnerWorkspace({
     e.preventDefault();
     if (selectedDates.length === 0) {
       setErrorMsg('Veuillez cliquer sur au moins un jour vert dans le calendrier.');
-      return;
-    }
-    if (!schoolName.trim()) {
-      setErrorMsg('Veuillez indiquer le nom de l’école proposée.');
       return;
     }
 
@@ -199,7 +194,6 @@ export default function PartnerWorkspace({
 
   return (
     <div className="flex flex-col lg:flex-row items-start gap-6">
-      {/* COLONNE PRINCIPALE */}
       <div className="w-full flex-1 min-w-0 space-y-6">
         <Step4DateSelection
           manualBookedDates={manualBookedDates}
@@ -214,7 +208,6 @@ export default function PartnerWorkspace({
           onSelectPartnerDate={handleSelectPartnerDate}
         />
 
-        {/* FORMULAIRE D'AJOUT / MODIFICATION D'UNE ÉCOLE PROPOSÉE */}
         <form
           onSubmit={handleSubmit}
           className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5"
@@ -223,12 +216,12 @@ export default function PartnerWorkspace({
             <div>
               <h3 className="text-base font-bold text-[#1E3A8A]">
                 {editingBookingId
-                  ? `Modifier la demande : ${schoolName}`
-                  : 'Proposer une école sur la date sélectionnée'}
+                  ? `Modifier la pré-réservation`
+                  : 'Pré-réserver la date sélectionnée'}
               </h3>
               <p className="mt-1 text-xs text-slate-500">
-                Vous pouvez proposer autant d’écoles différentes que nécessaire (une école par
-                demande).
+                Vous pouvez proposer plusieurs écoles sur des dates différentes (le nom de l’école
+                peut être indiqué maintenant ou plus tard).
               </p>
             </div>
             {editingBookingId && (
@@ -238,7 +231,7 @@ export default function PartnerWorkspace({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Nouvelle école
+                Nouvelle demande
               </button>
             )}
           </div>
@@ -246,12 +239,11 @@ export default function PartnerWorkspace({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Nom de l’école proposée *
+                Nom de l’école proposée (optionnel)
               </label>
               <input
                 type="text"
-                required
-                placeholder="Ex. : École Primaire Jean Jaurès"
+                placeholder="Ex. : École Jean Jaurès (ou laisser vide pour plus tard)"
                 value={schoolName}
                 onChange={(e) => setSchoolName(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-none"
@@ -260,7 +252,7 @@ export default function PartnerWorkspace({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Ville / Commune
+                Ville / Commune (optionnel)
               </label>
               <input
                 type="text"
@@ -421,7 +413,6 @@ export default function PartnerWorkspace({
           </div>
         </form>
 
-        {/* LISTE / HISTORIQUE DE TOUTES SES ÉCOLES RÉSERVÉES */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between gap-2">
             <div>
@@ -436,7 +427,7 @@ export default function PartnerWorkspace({
 
           {bookings.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">
-              Aucune école proposée pour le moment. Sélectionnez une date verte ci-dessus pour
+              Aucune pré-réservation pour le moment. Sélectionnez une date verte ci-dessus pour
               commencer.
             </p>
           ) : (
@@ -527,7 +518,6 @@ export default function PartnerWorkspace({
         </section>
       </div>
 
-      {/* BARRE LATÉRALE COMPACTE */}
       <aside className="w-full lg:w-80 shrink-0 no-print">
         <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
           <div className="pb-3 border-b border-slate-100">
