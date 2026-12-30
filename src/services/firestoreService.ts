@@ -234,7 +234,6 @@ export async function changeSchoolOwnAccessCode(
   const user = await ensureAnonymousSession();
   const newHashKey = await sha256CodeKey(cleanNew);
 
-  // 1. Créer le nouveau hash confidentiel dans accessCodes
   await setDoc(doc(db, 'accessCodes', newHashKey), {
     schoolId: school.id,
     role: 'school',
@@ -242,7 +241,6 @@ export async function changeSchoolOwnAccessCode(
     updatedAt: serverTimestamp(),
   });
 
-  // 2. Mettre à jour la session courante sur le nouveau hash
   await setDoc(doc(db, 'schoolSessions', user.uid), {
     codeKey: newHashKey,
     schoolId: school.id,
@@ -250,7 +248,6 @@ export async function changeSchoolOwnAccessCode(
     updatedAt: serverTimestamp(),
   });
 
-  // 3. Effacer l'ancien code (clair ou hashé)
   if (school.accessCode && school.accessCode !== 'CONFIDENTIEL') {
     const oldPlain = school.accessCode.trim().toUpperCase();
     if (oldPlain !== newHashKey) {
@@ -265,7 +262,6 @@ export async function changeSchoolOwnAccessCode(
     } catch {}
   }
 
-  // 4. Masquer le code côté photographe (le photographe ne verra que "CONFIDENTIEL")
   await updateDoc(doc(db, 'schools', school.id), {
     accessCode: 'CONFIDENTIEL',
     customCodeHashKey: newHashKey,
@@ -726,11 +722,14 @@ export async function savePartnerBooking(params: {
   };
 
   const ref = doc(db, 'partnerBookings', bookingId);
-  const snap = await getDoc(ref);
-  await setDoc(ref, {
-    ...payload,
-    createdAt: snap.exists() ? (snap.data() as PartnerBookingDoc).createdAt : serverTimestamp(),
-  });
+  if (params.existingId) {
+    await updateDoc(ref, payload);
+  } else {
+    await setDoc(ref, {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+  }
 
   await setDoc(doc(db, 'calendarHolds', bookingId), {
     schoolId: params.partner.id,
