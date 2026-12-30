@@ -63,7 +63,20 @@ service cloud.firestore {
 
     match /accessCodes/{codeKey} {
       allow get: if isSignedIn();
-      allow list, create, update, delete: if isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() || (
+        isSignedIn()
+        && request.resource.data.schoolId is string
+        && isSchoolMember(request.resource.data.schoolId)
+        && request.resource.data.role == 'school'
+      );
+      allow delete: if isAdmin() || (
+        isSignedIn()
+        && resource != null
+        && resource.data.schoolId is string
+        && isSchoolMember(resource.data.schoolId)
+        && resource.data.role == 'school'
+      );
     }
 
     match /schoolSessions/{uid} {
@@ -99,16 +112,48 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Dates en attente de confirmation (bleu) ou confirmées (rouge) — anonymes
-    match /calendarHolds/{schoolId} {
+    // Dates en attente (bleu) ou confirmées (rouge) — anonymes
+    match /calendarHolds/{holdId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isAdmin() || isSchoolMember(schoolId);
-      allow delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || isSchoolMember(holdId)
+        || (request.resource.data.schoolId is string && isSchoolMember(request.resource.data.schoolId));
+      allow delete: if isAdmin() || (
+        resource != null
+        && resource.data.schoolId is string
+        && isSchoolMember(resource.data.schoolId)
+        && resource.data.status != 'confirmed'
+      );
+    }
+
+    // Dossiers multiples des Partenaires Pro (sous-traitance)
+    match /partnerBookings/{bookingId} {
+      allow get: if isAdmin() || (resource != null && isSchoolMember(resource.data.partnerId));
+      allow list: if isAdmin() || (
+        isSignedIn()
+        && exists(/databases/$(database)/documents/schoolSessions/$(request.auth.uid))
+        && resource.data.partnerId == get(/databases/$(database)/documents/schoolSessions/$(request.auth.uid)).data.schoolId
+      );
+      allow create, update: if isAdmin() || (
+        request.resource.data.partnerId is string
+        && isSchoolMember(request.resource.data.partnerId)
+      );
+      allow delete: if isAdmin() || (
+        resource != null
+        && isSchoolMember(resource.data.partnerId)
+        && resource.data.confirmationStatus != 'confirmed'
+      );
     }
 
     match /schools/{schoolId} {
       allow get: if isAdmin() || isSchoolMember(schoolId);
-      allow list, create, update, delete: if isAdmin();
+      allow list, create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSchoolMember(schoolId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'accessCode', 'customCodeHashKey', 'updatedAt'
+        ])
+      );
 
       match /messages/{messageId} {
         allow get, list: if isAdmin() || isSchoolMember(schoolId);
