@@ -12,6 +12,7 @@ import {
   Lock,
   Palette,
   Paperclip,
+  Pencil,
   Plus,
   Save,
   Send,
@@ -34,6 +35,7 @@ import {
   subscribeToPdfDispatches,
   subscribeToSchoolMessages,
   updateAuthorizedSchool,
+  updatePartnerBookingDetails,
 } from '../services/firestoreService';
 import type {
   AccountType,
@@ -49,6 +51,7 @@ import type {
   ProductConfigItem,
   SchoolMessage,
   SchoolZone,
+  SiblingOption,
   StudioBackdrop,
   StudioCatalogSettings,
 } from '../types';
@@ -125,6 +128,7 @@ export default function ConfigurationPanel({
 
   const [holdsBySchool, setHoldsBySchool] = useState<Record<string, CalendarHoldDoc>>({});
   const [allPartnerBookings, setAllPartnerBookings] = useState<PartnerBookingDoc[]>([]);
+  const [editingPartnerBooking, setEditingPartnerBooking] = useState<PartnerBookingDoc | null>(null);
 
   const [newSchool, setNewSchool] = useState({
     accountType: 'school' as AccountType,
@@ -375,6 +379,31 @@ export default function ConfigurationPanel({
       flashSuccess(`Date libérée pour « ${booking.schoolName} ».`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la libération.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveEditedPartnerBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPartnerBooking) return;
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      await updatePartnerBookingDetails(editingPartnerBooking.id, {
+        schoolName: editingPartnerBooking.schoolName,
+        city: editingPartnerBooking.city,
+        classCount: editingPartnerBooking.classCount,
+        studentCount: editingPartnerBooking.studentCount,
+        groupPhotoSize: editingPartnerBooking.groupPhotoSize,
+        minPhotosPerStudent: editingPartnerBooking.minPhotosPerStudent,
+        siblings: editingPartnerBooking.siblings,
+        notes: editingPartnerBooking.notes,
+      });
+      setEditingPartnerBooking(null);
+      flashSuccess('Infos de l’école partenaire mises à jour !');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la mise à jour.');
     } finally {
       setSaving(false);
     }
@@ -979,7 +1008,6 @@ export default function ConfigurationPanel({
                         </div>
                       </div>
 
-                      {/* Réservation simple pour École */}
                       {!isPartner && hold && hold.dates.length > 0 && (
                         <div
                           className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
@@ -1028,7 +1056,6 @@ export default function ConfigurationPanel({
                         </div>
                       )}
 
-                      {/* Liste des demandes multiples pour Partenaire Pro */}
                       {isPartner && partnerItems.length > 0 && (
                         <div className="space-y-2 pt-1">
                           {partnerItems.map((b) => (
@@ -1063,6 +1090,15 @@ export default function ConfigurationPanel({
                               </div>
 
                               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => setEditingPartnerBooking(b)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-[#1E3A8A] hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                                  Compléter / Modifier
+                                </button>
                                 {b.confirmationStatus === 'pending' && (
                                   <button
                                     type="button"
@@ -1093,6 +1129,183 @@ export default function ConfigurationPanel({
             )}
           </section>
 
+          {/* MODALE COMPLÉTER / MODIFIER UNE ÉCOLE PROPOSÉE PAR UN PARTENAIRE */}
+          {editingPartnerBooking && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+              onClick={() => setEditingPartnerBooking(null)}
+            >
+              <form
+                onSubmit={handleSaveEditedPartnerBooking}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+              >
+                <h3 className="text-base font-bold text-[#1E3A8A]">
+                  Compléter / Modifier la demande ({editingPartnerBooking.dates.join(', ')})
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nom de l’école
+                    </label>
+                    <input
+                      type="text"
+                      value={editingPartnerBooking.schoolName}
+                      onChange={(e) =>
+                        setEditingPartnerBooking({
+                          ...editingPartnerBooking,
+                          schoolName: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Ville
+                    </label>
+                    <input
+                      type="text"
+                      value={editingPartnerBooking.city}
+                      onChange={(e) =>
+                        setEditingPartnerBooking({
+                          ...editingPartnerBooking,
+                          city: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nb. classes
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingPartnerBooking.classCount}
+                      onChange={(e) =>
+                        setEditingPartnerBooking({
+                          ...editingPartnerBooking,
+                          classCount: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nb. élèves
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingPartnerBooking.studentCount}
+                      onChange={(e) =>
+                        setEditingPartnerBooking({
+                          ...editingPartnerBooking,
+                          studentCount: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Taille photo groupe
+                    </label>
+                    <select
+                      value={editingPartnerBooking.groupPhotoSize}
+                      onChange={(e) =>
+                        setEditingPartnerBooking({
+                          ...editingPartnerBooking,
+                          groupPhotoSize: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="15x23 cm">15x23 cm</option>
+                      <option value="18x24 cm">18x24 cm</option>
+                      <option value="20x30 cm">20x30 cm</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Min. photos / élève
+                    </label>
+                    <select
+                      value={editingPartnerBooking.minPhotosPerStudent}
+                      onChange={(e) =>
+                        setEditingPartnerBooking({
+                          ...editingPartnerBooking,
+                          minPhotosPerStudent: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="1">1</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                      <option value="4">4</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Fratries</label>
+                  <select
+                    value={editingPartnerBooking.siblings}
+                    onChange={(e) =>
+                      setEditingPartnerBooking({
+                        ...editingPartnerBooking,
+                        siblings: e.target.value as SiblingOption,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="oui">Oui</option>
+                    <option value="non">Non</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Informations &amp; particularités
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editingPartnerBooking.notes}
+                    onChange={(e) =>
+                      setEditingPartnerBooking({
+                        ...editingPartnerBooking,
+                        notes: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setEditingPartnerBooking(null)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Enregistrer
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
           {/* MODALE GESTION CODES + APE + ZONE */}
           {editingAccount && (
             <div
@@ -1108,7 +1321,6 @@ export default function ConfigurationPanel({
                   Codes &amp; réglages — {editingAccount.schoolName}
                 </h3>
 
-                {/* Modification / Réinitialisation du code d'accès */}
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
                   <label className="block text-xs font-semibold text-slate-700">
                     Code d’accès principal
