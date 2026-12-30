@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  Lock,
   MessageSquare,
   Pencil,
   Plus,
@@ -15,6 +16,7 @@ import {
   deletePartnerBooking,
   savePartnerBooking,
   subscribeToPartnerBookings,
+  updatePartnerBookingDetails,
 } from '../services/firestoreService';
 import type {
   AuthorizedSchool,
@@ -37,7 +39,7 @@ interface PartnerWorkspaceProps {
   onOpenMessaging: () => void;
 }
 
-const GROUP_SIZE_OPTIONS = ['15x23 cm', '18x24 cm', '20x30 cm'];
+const GROUP_SIZE_OPTIONS = ['18x24 cm', '20x30 cm'];
 const MIN_PHOTOS_OPTIONS = ['1', '2', '3', '4'];
 
 export default function PartnerWorkspace({
@@ -52,6 +54,10 @@ export default function PartnerWorkspace({
 }: PartnerWorkspaceProps) {
   const [bookings, setBookings] = useState<PartnerBookingDoc[]>([]);
   const [editingBookingId, setEditingBookingId] = useState<string | null>(null);
+  const [editingBookingStatus, setEditingBookingStatus] = useState<'pending' | 'confirmed' | null>(
+    null
+  );
+  const [editingOriginalDates, setEditingOriginalDates] = useState<string[]>([]);
   const [editingReference, setEditingReference] = useState<string | undefined>(undefined);
   const [highlightedBookingId, setHighlightedBookingId] = useState<string | null>(null);
 
@@ -77,7 +83,9 @@ export default function PartnerWorkspace({
   const partnerOwnDateLabels = useMemo(() => {
     const map: Record<string, PartnerCalendarEntry> = {};
     for (const b of bookings) {
-      if (editingBookingId && b.id === editingBookingId) continue;
+      if (editingBookingId && editingBookingStatus === 'pending' && b.id === editingBookingId) {
+        continue;
+      }
       for (const d of b.dates) {
         map[d] = {
           schoolName: b.schoolName,
@@ -86,10 +94,12 @@ export default function PartnerWorkspace({
       }
     }
     return map;
-  }, [bookings, editingBookingId]);
+  }, [bookings, editingBookingId, editingBookingStatus]);
 
   const resetForm = () => {
     setEditingBookingId(null);
+    setEditingBookingStatus(null);
+    setEditingOriginalDates([]);
     setEditingReference(undefined);
     setSelectedDates([]);
     setSchoolName('');
@@ -104,15 +114,18 @@ export default function PartnerWorkspace({
   };
 
   const handleEditBooking = (booking: PartnerBookingDoc) => {
-    if (booking.confirmationStatus === 'confirmed') return;
     setEditingBookingId(booking.id);
+    setEditingBookingStatus(booking.confirmationStatus);
+    setEditingOriginalDates([...booking.dates]);
     setEditingReference(booking.reference);
     setSelectedDates([...booking.dates]);
     setSchoolName(booking.schoolName === 'École à préciser' ? '' : booking.schoolName);
     setCity(booking.city);
     setClassCount(booking.classCount);
     setStudentCount(booking.studentCount);
-    setGroupPhotoSize(booking.groupPhotoSize || '18x24 cm');
+    setGroupPhotoSize(
+      GROUP_SIZE_OPTIONS.includes(booking.groupPhotoSize) ? booking.groupPhotoSize : '18x24 cm'
+    );
     setMinPhotosPerStudent(booking.minPhotosPerStudent || '2');
     setSiblings(booking.siblings === 'non' ? 'non' : 'oui');
     setNotes(booking.notes);
@@ -122,6 +135,7 @@ export default function PartnerWorkspace({
   };
 
   const handleToggleDate = (iso: string) => {
+    if (editingBookingStatus === 'confirmed') return;
     setErrorMsg('');
     setSuccessMsg('');
     setSelectedDates((prev) =>
@@ -140,7 +154,7 @@ export default function PartnerWorkspace({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedDates.length === 0) {
+    if (editingBookingStatus !== 'confirmed' && selectedDates.length === 0) {
       setErrorMsg('Veuillez cliquer sur au moins un jour vert dans le calendrier.');
       return;
     }
@@ -150,25 +164,45 @@ export default function PartnerWorkspace({
     setSubmitting(true);
 
     try {
-      const res = await savePartnerBooking({
-        partner,
-        existingId: editingBookingId ?? undefined,
-        existingReference: editingReference,
-        schoolName,
-        city,
-        dates: selectedDates,
-        studentCount,
-        classCount,
-        groupPhotoSize,
-        minPhotosPerStudent,
-        siblings,
-        notes,
-      });
+      if (editingBookingId && editingBookingStatus === 'confirmed') {
+        await updatePartnerBookingDetails(editingBookingId, {
+          schoolName,
+          city,
+          classCount,
+          studentCount,
+          groupPhotoSize,
+          minPhotosPerStudent,
+          siblings,
+          notes,
+        });
+        const refLabel = editingReference || '';
+        resetForm();
+        setSuccessMsg(
+          `Informations mises à jour pour votre séance confirmée${
+            refLabel ? ` (Réf. ${refLabel})` : ''
+          } !`
+        );
+      } else {
+        const res = await savePartnerBooking({
+          partner,
+          existingId: editingBookingId ?? undefined,
+          existingReference: editingReference,
+          schoolName,
+          city,
+          dates: selectedDates,
+          studentCount,
+          classCount,
+          groupPhotoSize,
+          minPhotosPerStudent,
+          siblings,
+          notes,
+        });
 
-      resetForm();
-      setSuccessMsg(
-        `Demande enregistrée (Réf. ${res.reference}) ! Elle apparaît en bleu sur le calendrier et le photographe a été prévenu par e-mail.`
-      );
+        resetForm();
+        setSuccessMsg(
+          `Demande enregistrée (Réf. ${res.reference}) ! Elle apparaît en bleu sur le calendrier et le photographe a été prévenu par e-mail.`
+        );
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Impossible d’enregistrer cette pré-réservation.'
@@ -191,6 +225,7 @@ export default function PartnerWorkspace({
 
   const pendingBookings = bookings.filter((b) => b.confirmationStatus === 'pending');
   const confirmedBookings = bookings.filter((b) => b.confirmationStatus === 'confirmed');
+  const isEditingConfirmed = editingBookingId !== null && editingBookingStatus === 'confirmed';
 
   return (
     <div className="flex flex-col lg:flex-row items-start gap-6">
@@ -199,10 +234,14 @@ export default function PartnerWorkspace({
           manualBookedDates={manualBookedDates}
           pendingDates={pendingDates}
           confirmedDates={confirmedDates}
-          selectedDates={selectedDates}
+          ignoredPendingDates={
+            editingBookingStatus === 'pending' ? editingOriginalDates : []
+          }
+          selectedDates={isEditingConfirmed ? [] : selectedDates}
           onToggleDate={handleToggleDate}
           seasons={seasons}
           summerClosure={summerClosure}
+          readOnlyDates={isEditingConfirmed}
           partnerMode={true}
           partnerOwnDateLabels={partnerOwnDateLabels}
           onSelectPartnerDate={handleSelectPartnerDate}
@@ -215,8 +254,10 @@ export default function PartnerWorkspace({
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <h3 className="text-base font-bold text-[#1E3A8A]">
-                {editingBookingId
-                  ? `Modifier la pré-réservation`
+                {isEditingConfirmed
+                  ? 'Compléter / Modifier les infos de cette séance confirmée'
+                  : editingBookingId
+                  ? 'Modifier la pré-réservation'
                   : 'Pré-réserver la date sélectionnée'}
               </h3>
               <p className="mt-1 text-xs text-slate-500">
@@ -228,13 +269,25 @@ export default function PartnerWorkspace({
               <button
                 type="button"
                 onClick={resetForm}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Nouvelle demande
               </button>
             )}
           </div>
+
+          {isEditingConfirmed && (
+            <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+              <Lock className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" aria-hidden="true" />
+              <span>
+                Date(s) déjà confirmée(s) :{' '}
+                <strong>{editingOriginalDates.map((d) => formatFrenchDateShort(d)).join(' · ')}</strong>.
+                Les dates sont verrouillées, mais vous pouvez compléter ou modifier les détails de
+                l’école ci-dessous.
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -297,7 +350,7 @@ export default function PartnerWorkspace({
               <span className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Taille photo de groupe
               </span>
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
                 {GROUP_SIZE_OPTIONS.map((size) => (
                   <button
                     key={size}
@@ -393,7 +446,7 @@ export default function PartnerWorkspace({
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={submitting || selectedDates.length === 0}
+              disabled={submitting || (!isEditingConfirmed && selectedDates.length === 0)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-6 py-3 text-sm font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300 cursor-pointer"
             >
               {submitting ? (
@@ -404,7 +457,9 @@ export default function PartnerWorkspace({
               ) : (
                 <>
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  {editingBookingId
+                  {isEditingConfirmed
+                    ? 'Enregistrer les informations'
+                    : editingBookingId
                     ? 'Enregistrer et renvoyer pour confirmation'
                     : 'Pré-réserver cette date pour confirmation'}
                 </>
@@ -412,114 +467,10 @@ export default function PartnerWorkspace({
             </button>
           </div>
         </form>
-
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-bold text-[#1E3A8A]">
-                Vos écoles pré-réservées &amp; confirmées ({bookings.length})
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Retrouvez ici tout le détail de vos dossiers proposés au photographe.
-              </p>
-            </div>
-          </div>
-
-          {bookings.length === 0 ? (
-            <p className="p-8 text-center text-sm text-slate-500">
-              Aucune pré-réservation pour le moment. Sélectionnez une date verte ci-dessus pour
-              commencer.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {bookings.map((b) => {
-                const isConfirmed = b.confirmationStatus === 'confirmed';
-                const isHighlighted = highlightedBookingId === b.id;
-                return (
-                  <div
-                    key={b.id}
-                    id={`partner-booking-${b.id}`}
-                    className={`p-5 transition-colors ${
-                      isHighlighted ? 'bg-blue-50/40' : 'bg-white'
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-slate-900">
-                            {b.schoolName}
-                          </span>
-                          {b.city && <span className="text-xs text-slate-500">· {b.city}</span>}
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
-                              isConfirmed
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                : 'border-sky-300 bg-sky-50 text-sky-900'
-                            }`}
-                          >
-                            {isConfirmed ? (
-                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                            ) : (
-                              <Clock className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            {isConfirmed ? 'Confirmée' : 'En attente'}
-                          </span>
-                          <span className="font-mono text-[11px] text-slate-400">
-                            {b.reference}
-                          </span>
-                        </div>
-
-                        <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1E3A8A]">
-                          <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>{b.dates.map((d) => formatFrenchDateShort(d)).join(' · ')}</span>
-                        </p>
-
-                        <p className="text-xs text-slate-600 tabular-nums">
-                          {b.classCount ? `${b.classCount} classes · ` : ''}
-                          {b.studentCount ? `${b.studentCount} élèves · ` : ''}
-                          Groupe : <strong>{b.groupPhotoSize}</strong> · Min.{' '}
-                          <strong>{b.minPhotosPerStudent}</strong> photo(s)/élève · Fratries :{' '}
-                          <strong>{b.siblings === 'oui' ? 'Oui' : 'Non'}</strong>
-                        </p>
-
-                        {b.notes && (
-                          <p className="text-xs text-slate-500 italic bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
-                            {b.notes}
-                          </p>
-                        )}
-                      </div>
-
-                      {!isConfirmed && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleEditBooking(b)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50 cursor-pointer"
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            Modifier
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelBooking(b)}
-                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-700 hover:border-red-200 cursor-pointer"
-                            title="Annuler cette pré-réservation"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
       </div>
 
-      <aside className="w-full lg:w-80 shrink-0 no-print">
-        <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+      <aside className="w-full lg:w-96 shrink-0 space-y-4 no-print">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
           <div className="pb-3 border-b border-slate-100">
             <h2 className="text-base font-bold text-[#1E3A8A]">Espace Partenaire Pro</h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -543,7 +494,7 @@ export default function PartnerWorkspace({
             </div>
           </div>
 
-          {selectedDates.length > 0 && (
+          {!isEditingConfirmed && selectedDates.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
               <span className="font-semibold text-slate-700">Sélection en cours :</span>
               <p className="text-[#1E3A8A] font-medium">
@@ -561,6 +512,104 @@ export default function PartnerWorkspace({
             Messagerie photographe ({messageCount})
           </button>
         </div>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h3 className="text-sm font-bold text-[#1E3A8A]">
+              Vos écoles pré-réservées &amp; confirmées ({bookings.length})
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Retrouvez ici tout le détail de vos dossiers proposés au photographe.
+            </p>
+          </div>
+
+          {bookings.length === 0 ? (
+            <p className="p-6 text-center text-xs text-slate-500">
+              Aucune pré-réservation pour le moment. Sélectionnez une date verte à gauche pour
+              commencer.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-[620px] overflow-y-auto">
+              {bookings.map((b) => {
+                const isConfirmed = b.confirmationStatus === 'confirmed';
+                const isHighlighted = highlightedBookingId === b.id;
+                return (
+                  <div
+                    key={b.id}
+                    id={`partner-booking-${b.id}`}
+                    className={`p-4 space-y-2 transition-colors ${
+                      isHighlighted ? 'bg-blue-50/50' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate">{b.schoolName}</p>
+                        {b.city && <p className="text-[11px] text-slate-500">{b.city}</p>}
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold ${
+                          isConfirmed
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : 'border-sky-300 bg-sky-50 text-sky-900'
+                        }`}
+                      >
+                        {isConfirmed ? (
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <Clock className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        {isConfirmed ? 'Confirmée' : 'En attente'}
+                      </span>
+                    </div>
+
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1E3A8A]">
+                      <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{b.dates.map((d) => formatFrenchDateShort(d)).join(' · ')}</span>
+                    </p>
+
+                    <p className="text-[11px] text-slate-600 leading-relaxed tabular-nums">
+                      {b.classCount ? `${b.classCount} cl. · ` : ''}
+                      {b.studentCount ? `${b.studentCount} él. · ` : ''}
+                      Groupe : <strong>{b.groupPhotoSize}</strong> · Min.{' '}
+                      <strong>{b.minPhotosPerStudent}</strong> photo(s)/élève · Fratries :{' '}
+                      <strong>{b.siblings === 'oui' ? 'Oui' : 'Non'}</strong>
+                    </p>
+
+                    {b.notes && (
+                      <p className="text-[11px] text-slate-500 italic bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                        {b.notes}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="font-mono text-[10px] text-slate-400">{b.reference}</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditBooking(b)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                          {isConfirmed ? 'Modifier infos' : 'Modifier'}
+                        </button>
+                        {!isConfirmed && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelBooking(b)}
+                            className="rounded-lg border border-slate-200 p-1 text-slate-400 hover:text-red-700 hover:border-red-200 cursor-pointer"
+                            title="Annuler cette pré-réservation"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </aside>
     </div>
   );
