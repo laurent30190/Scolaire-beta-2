@@ -138,12 +138,32 @@ export interface AuthorizedSchool {
   classCount: string;
   studentCount: string;
   accessCode: string;
+  customCodeHashKey?: string;
   active: boolean;
   schoolZone?: SchoolZone;
   apeEnabled?: boolean;
   apeCode?: string;
   apeEmail?: string;
   apePermissions?: ApePermissions;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PartnerBookingDoc {
+  id: string;
+  partnerId: string;
+  partnerName: string;
+  schoolName: string;
+  city: string;
+  dates: string[];
+  studentCount: string;
+  classCount: string;
+  groupPhotoSize: string;
+  minPhotosPerStudent: string;
+  siblings: SiblingOption;
+  notes: string;
+  confirmationStatus: 'pending' | 'confirmed';
+  reference: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
