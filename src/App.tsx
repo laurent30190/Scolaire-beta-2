@@ -982,8 +982,10 @@ export default function App() {
           isOpen={schoolCodeModalOpen}
           onClose={() => setSchoolCodeModalOpen(false)}
           school={activeSchool}
-          onSuccess={() => {
-            setActiveSchool((prev) => (prev ? { ...prev, accessCode: 'CONFIDENTIEL' } : prev));
+          onSuccess={(newHashKey) => {
+            setActiveSchool((prev) =>
+              prev ? { ...prev, accessCode: 'CONFIDENTIEL', customCodeHashKey: newHashKey } : prev
+            );
           }}
         />
       )}
