@@ -46,7 +46,11 @@ import type {
   StudioCatalogSettings,
 } from '../types';
 import { formatEuro } from '../utils/formatters';
-import { createCalendarEventViaAppsScript, sendEmailViaEmailJS } from './emailService';
+import {
+  createCalendarEventViaAppsScript,
+  deleteCalendarEventViaAppsScript,
+  sendEmailViaEmailJS,
+} from './emailService';
 
 const UI_SESSION_KEY = 'scolaire_ui_session_v1';
 
@@ -225,7 +229,7 @@ export async function loginWithUniqueAccessCode(code: string): Promise<{
 export async function changeSchoolOwnAccessCode(
   school: AuthorizedSchool,
   newCodeRaw: string
-): Promise<void> {
+): Promise<string> {
   const cleanNew = newCodeRaw.trim();
   if (cleanNew.length < 4 || cleanNew.length > 32) {
     throw new Error('Votre nouveau code doit contenir entre 4 et 32 caractères.');
@@ -233,6 +237,23 @@ export async function changeSchoolOwnAccessCode(
 
   const user = await ensureAnonymousSession();
   const newHashKey = await sha256CodeKey(cleanNew);
+  const plainUpper = cleanNew.toUpperCase();
+
+  const existingHashSnap = await getDoc(doc(db, 'accessCodes', newHashKey));
+  if (existingHashSnap.exists()) {
+    const existingData = existingHashSnap.data() as { schoolId?: string };
+    if (existingData.schoolId && existingData.schoolId !== school.id) {
+      throw new Error('Ce code est déjà utilisé ou trop simple. Veuillez en choisir un autre.');
+    }
+  }
+
+  const existingPlainSnap = await getDoc(doc(db, 'accessCodes', plainUpper));
+  if (existingPlainSnap.exists()) {
+    const existingData = existingPlainSnap.data() as { schoolId?: string };
+    if (existingData.schoolId && existingData.schoolId !== school.id) {
+      throw new Error('Ce code est déjà utilisé ou trop simple. Veuillez en choisir un autre.');
+    }
+  }
 
   await setDoc(doc(db, 'accessCodes', newHashKey), {
     schoolId: school.id,
@@ -267,6 +288,8 @@ export async function changeSchoolOwnAccessCode(
     customCodeHashKey: newHashKey,
     updatedAt: serverTimestamp(),
   });
+
+  return newHashKey;
 }
 
 export async function fetchAuthorizedSchoolById(schoolId: string): Promise<AuthorizedSchool | null> {
@@ -615,7 +638,7 @@ export async function releaseSchoolShootBooking(params: {
   school: AuthorizedSchool;
   dates: string[];
   brandName: string;
-}): Promise<void> {
+}): Promise<{ calendarDeleted: boolean }> {
   const { school, dates, brandName } = params;
   try {
     await deleteDoc(doc(db, 'calendarHolds', school.id));
@@ -628,6 +651,16 @@ export async function releaseSchoolShootBooking(params: {
     });
   } catch {}
 
+  const cfg = await getEmailRuntimeConfig();
+  const calendarDeleted = await deleteCalendarEventViaAppsScript(
+    { googleAppsScriptUrl: cfg.googleAppsScriptUrl, googleAppsScriptKey: cfg.googleAppsScriptKey },
+    {
+      title: `Photo scolaire — ${school.schoolName}`,
+      schoolName: school.schoolName,
+      dates,
+    }
+  );
+
   if (dates.length > 0) {
     await sendImmutableMessage({
       school,
@@ -637,6 +670,8 @@ export async function releaseSchoolShootBooking(params: {
       messageType: 'chat',
     });
   }
+
+  return { calendarDeleted };
 }
 
 // ============================================================================
@@ -874,9 +909,20 @@ export async function releasePartnerBooking(params: {
   booking: PartnerBookingDoc;
   partner: AuthorizedSchool;
   brandName: string;
-}): Promise<void> {
+}): Promise<{ calendarDeleted: boolean }> {
   const { booking, partner, brandName } = params;
   await deletePartnerBooking(booking);
+
+  const cfg = await getEmailRuntimeConfig();
+  const calendarDeleted = await deleteCalendarEventViaAppsScript(
+    { googleAppsScriptUrl: cfg.googleAppsScriptUrl, googleAppsScriptKey: cfg.googleAppsScriptKey },
+    {
+      title: `Sous-traitance — ${booking.schoolName} (${partner.schoolName})`,
+      schoolName: booking.schoolName,
+      dates: booking.dates,
+    }
+  );
+
   await sendImmutableMessage({
     school: partner,
     senderRole: 'photographer',
@@ -884,11 +930,38 @@ export async function releasePartnerBooking(params: {
     body: `Les dates demandées (${booking.dates.join(', ')}) pour « ${booking.schoolName} » ne sont plus disponibles. Elles ont été libérées.`,
     messageType: 'chat',
   });
+
+  return { calendarDeleted };
 }
 
 // ============================================================================
 // 3. AUTHORIZED SCHOOLS & PARTNERS MANAGEMENT
 // ============================================================================
+async function assertAccessCodeAvailable(
+  rawCode: string,
+  excludeSchoolId?: string
+): Promise<void> {
+  const plain = rawCode.trim().toUpperCase();
+  if (!plain || plain === 'CONFIDENTIEL') return;
+
+  const plainSnap = await getDoc(doc(db, 'accessCodes', plain));
+  if (plainSnap.exists()) {
+    const data = plainSnap.data() as { schoolId?: string };
+    if (data.schoolId && data.schoolId !== excludeSchoolId) {
+      throw new Error(`Le code « ${plain} » est déjà attribué à un autre compte.`);
+    }
+  }
+
+  const hashKey = await sha256CodeKey(plain);
+  const hashSnap = await getDoc(doc(db, 'accessCodes', hashKey));
+  if (hashSnap.exists()) {
+    const data = hashSnap.data() as { schoolId?: string };
+    if (data.schoolId && data.schoolId !== excludeSchoolId) {
+      throw new Error(`Le code « ${plain} » est déjà utilisé par un autre compte.`);
+    }
+  }
+}
+
 export function subscribeToAllSchools(onData: (schools: AuthorizedSchool[]) => void): Unsubscribe {
   const q = query(collection(db, 'schools'), orderBy('schoolName', 'asc'));
   return onSnapshot(
@@ -938,6 +1011,11 @@ export async function createAuthorizedSchool(input: {
   const accessCode = input.accessCode.trim().toUpperCase().slice(0, 40);
   const apeEnabled = accountType === 'school' && Boolean(input.apeEnabled);
   const apeCode = apeEnabled && input.apeCode ? input.apeCode.trim().toUpperCase().slice(0, 40) : '';
+
+  if (accessCode) await assertAccessCodeAvailable(accessCode);
+  if (apeEnabled && apeCode && apeCode !== accessCode) {
+    await assertAccessCodeAvailable(apeCode);
+  }
 
   try {
     const batch = writeBatch(db);
@@ -998,6 +1076,13 @@ export async function updateAuthorizedSchool(
   const apeEnabled = accountType === 'school' && Boolean(school.apeEnabled);
   const apeCode = apeEnabled && school.apeCode ? school.apeCode.trim().toUpperCase().slice(0, 40) : '';
 
+  if (!isKeepingConfidential && accessCode) {
+    await assertAccessCodeAvailable(accessCode, school.id);
+  }
+  if (apeEnabled && apeCode && apeCode !== accessCode) {
+    await assertAccessCodeAvailable(apeCode, school.id);
+  }
+
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'schools', school.id), {
@@ -1042,7 +1127,7 @@ export async function updateAuthorizedSchool(
     } else if (school.customCodeHashKey) {
       batch.set(doc(db, 'accessCodes', school.customCodeHashKey), {
         schoolId: school.id,
-        role: 'school',
+        role: accountType === 'partner' ? 'partner' : 'school',
         active: Boolean(school.active),
         updatedAt: serverTimestamp(),
       });
@@ -1247,8 +1332,8 @@ export async function submitPartnerDateHold(params: {
     dates: params.selectedDates,
     studentCount: '',
     classCount: '',
-    groupPhotoSize: '20x30',
-    minPhotosPerStudent: '1',
+    groupPhotoSize: '18x24 cm',
+    minPhotosPerStudent: '2',
     siblings: 'oui',
     notes: params.notes,
   });
@@ -1477,7 +1562,7 @@ export async function restoreFullBackupData(backup: FullBackupPayload): Promise<
     const accessCode = String(s.accessCode || '').trim().toUpperCase();
     const role = s.accountType === 'partner' ? 'partner' : 'school';
     if (hashKey) {
-      await setDoc(doc(db, 'accessCodes', hashKey), { schoolId: id, role: 'school', active: s.active !== false, updatedAt: serverTimestamp() });
+      await setDoc(doc(db, 'accessCodes', hashKey), { schoolId: id, role, active: s.active !== false, updatedAt: serverTimestamp() });
     } else if (accessCode && accessCode !== 'CONFIDENTIEL') {
       await setDoc(doc(db, 'accessCodes', accessCode), { schoolId: id, role, active: s.active !== false, updatedAt: serverTimestamp() });
     }
