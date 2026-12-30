@@ -119,37 +119,43 @@ export default function SchoolAccessGate({
                   Aperçu rapide d’un compte :
                 </p>
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
-                  {allSchoolsForAdmin.map((school) => (
-                    <button
-                      key={school.id}
-                      type="button"
-                      onClick={() => onAdminSelectPreviewSchool(school)}
-                      className="flex w-full items-center justify-between gap-3 bg-white px-4 py-3 text-left hover:bg-slate-50 transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            {school.schoolName}
+                  {allSchoolsForAdmin.map((school) => {
+                    const isConfidential =
+                      school.accessCode === 'CONFIDENTIEL' || Boolean(school.customCodeHashKey);
+                    return (
+                      <button
+                        key={school.id}
+                        type="button"
+                        onClick={() => onAdminSelectPreviewSchool(school)}
+                        className="flex w-full items-center justify-between gap-3 bg-white px-4 py-3 text-left hover:bg-slate-50 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-semibold text-slate-900">
+                              {school.schoolName}
+                            </p>
+                            {school.accountType === 'partner' && (
+                              <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 text-[10px] font-semibold text-[#1E3A8A]">
+                                Partenaire Pro
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-xs text-slate-500">
+                            {[
+                              school.city,
+                              isConfidential
+                                ? 'Code : Confidentiel (choisi par l’école)'
+                                : `Code : ${school.accessCode}`,
+                              school.apeEnabled && school.apeCode ? `APE : ${school.apeCode}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </p>
-                          {school.accountType === 'partner' && (
-                            <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 text-[10px] font-semibold text-[#1E3A8A]">
-                              Partenaire Pro
-                            </span>
-                          )}
                         </div>
-                        <p className="truncate text-xs text-slate-500">
-                          {[
-                            school.city,
-                            `Code : ${school.accessCode}`,
-                            school.apeEnabled && school.apeCode ? `APE : ${school.apeCode}` : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
-                      </div>
-                      <ArrowRight className="h-4 w-4 text-[#1E3A8A] shrink-0" aria-hidden="true" />
-                    </button>
-                  ))}
+                        <ArrowRight className="h-4 w-4 text-[#1E3A8A] shrink-0" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
